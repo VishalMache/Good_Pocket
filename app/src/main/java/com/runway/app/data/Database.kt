@@ -1,0 +1,170 @@
+package com.runway.app.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Delete
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.runway.core.Commitment
+import com.runway.core.Entry
+import com.runway.core.Frequency
+import com.runway.core.Plan
+import com.runway.core.Rollover
+import com.runway.core.TxnType
+import com.runway.core.Wallet
+import kotlinx.coroutines.flow.Flow
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+@Entity(tableName = "txn")
+data class Txn(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: TxnType,
+    val amount: Long,
+    val wallet: Wallet = Wallet.BANK,
+    val at: Long = System.currentTimeMillis(),
+    val personId: Long? = null,
+    val commitmentId: Long? = null,
+    val category: String? = null,
+    val note: String = "",
+    val merchantKey: String? = null,
+    val merchantName: String? = null,
+    /** Captured automatically and not yet confirmed. It already counts in the balances. */
+    val needsReview: Boolean = false,
+    val auto: Boolean = false,
+    /** For money lent: the day it is expected back. */
+    val dueDay: Long? = null,
+) {
+    val date: LocalDate get() = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+    fun toEntry() = Entry(id, type, amount, wallet, date, at, personId, commitmentId)
+}
+
+@Entity(tableName = "person")
+data class Person(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String)
+
+@Entity(tableName = "essential")
+data class Essential(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val amount: Long,
+    val frequency: Frequency,
+) {
+    fun toCommitment() = Commitment(id, name, amount, frequency)
+}
+
+/** A single row: the current money cycle and the user's preferences. */
+@Entity(tableName = "config")
+data class Config(
+    @PrimaryKey val id: Int = 1,
+    val startDay: Long,
+    val paydayDay: Long,
+    val emergency: Long = 0,
+    val rollover: Rollover = Rollover.SPREAD,
+    val savedCarried: Long = 0,
+    val lastCheckInDay: Long,
+    val myName: String = "",
+    val myUpiId: String = "",
+    val pinnedNotification: Boolean = true,
+    @ColumnInfo(defaultValue = "") val goalName: String = "",
+    @ColumnInfo(defaultValue = "0") val goalTarget: Long = 0,
+    /** When this cycle began, so money recorded before it is not offered as a new payday. */
+    @ColumnInfo(defaultValue = "0") val cycleStartedAt: Long = 0,
+    /** Money the user said is not their monthly money. */
+    @ColumnInfo(defaultValue = "0") val dismissedIncomeId: Long = 0,
+    /** Zero means saving has applied since the cycle began. */
+    @ColumnInfo(defaultValue = "0") val saveFromDay: Long = 0,
+) {
+    val start: LocalDate get() = LocalDate.ofEpochDay(startDay)
+    val payday: LocalDate get() = LocalDate.ofEpochDay(paydayDay)
+    fun toPlan() = Plan(
+        start, payday, emergency, rollover, savedCarried,
+        if (saveFromDay > 0) LocalDate.ofEpochDay(saveFromDay) else start,
+    )
+}
+
+@Entity(tableName = "merchant_rule")
+data class MerchantRule(
+    @PrimaryKey val key: String,
+    val category: String,
+    val commitmentId: Long? = null,
+)
+
+/** One captured notification, used to drop repeats and to collect messages the parser missed. */
+@Entity(tableName = "capture")
+data class CaptureRecord(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val at: Long,
+    val amount: Long = 0,
+    val direction: String = "",
+    val sources: String,
+    val fingerprint: Int,
+    val txnId: Long? = null,
+    /** Kept only for messages that were not understood. */
+    val unreadText: String? = null,
+)
+
+@Dao
+interface LedgerDao {
+    @Query("SELECT * FROM txn ORDER BY at DESC, id DESC") fun txns(): Flow<List<Txn>>
+    @Query("SELECT * FROM person ORDER BY name") fun people(): Flow<List<Person>>
+    @Query("SELECT * FROM essential ORDER BY id") fun essentials(): Flow<List<Essential>>
+    @Query("SELECT * FROM config WHERE id = 1") fun config(): Flow<Config?>
+    @Query("SELECT * FROM capture WHERE unreadText IS NOT NULL ORDER BY at DESC") fun unread(): Flow<List<CaptureRecord>>
+
+    @Query("SELECT * FROM txn WHERE id = :id") suspend fun txn(id: Long): Txn?
+    @Query("SELECT * FROM txn WHERE at >= :since") suspend fun txnsSince(since: Long): List<Txn>
+    @Insert suspend fun insert(txn: Txn): Long
+    @Update suspend fun update(txn: Txn)
+    @Delete suspend fun delete(txn: Txn)
+
+    @Insert suspend fun insert(person: Person): Long
+    @Update suspend fun update(person: Person)
+
+    @Upsert suspend fun upsert(essential: Essential)
+    @Delete suspend fun delete(essential: Essential)
+
+    @Upsert suspend fun upsert(config: Config)
+
+    @Query("SELECT * FROM merchant_rule WHERE `key` = :key") suspend fun rule(key: String): MerchantRule?
+    @Upsert suspend fun upsert(rule: MerchantRule)
+    @Query("SELECT * FROM merchant_rule ORDER BY `key`") fun rules(): Flow<List<MerchantRule>>
+    @Query("DELETE FROM merchant_rule WHERE `key` = :key") suspend fun deleteRule(key: String)
+    @Query("SELECT * FROM txn WHERE merchantKey = :key AND needsReview = 1") suspend fun pendingFor(key: String): List<Txn>
+
+    @Query("SELECT * FROM capture WHERE at >= :since AND unreadText IS NULL") suspend fun capturesSince(since: Long): List<CaptureRecord>
+    @Upsert suspend fun upsert(record: CaptureRecord)
+    @Query("SELECT COUNT(*) FROM capture WHERE unreadText IS NOT NULL AND fingerprint = :fingerprint")
+    suspend fun unreadCount(fingerprint: Int): Int
+    @Query("DELETE FROM capture WHERE unreadText IS NULL AND at < :before") suspend fun pruneCaptures(before: Long)
+    @Query("DELETE FROM capture WHERE unreadText IS NOT NULL AND id NOT IN (SELECT id FROM capture WHERE unreadText IS NOT NULL ORDER BY at DESC LIMIT 30)")
+    suspend fun pruneUnread()
+    @Query("DELETE FROM capture WHERE unreadText IS NOT NULL") suspend fun clearUnread()
+}
+
+@Database(
+    entities = [Txn::class, Person::class, Essential::class, Config::class, MerchantRule::class, CaptureRecord::class],
+    version = 2,
+    exportSchema = false,
+)
+abstract class RunwayDatabase : RoomDatabase() {
+    abstract fun dao(): LedgerDao
+}
+
+/** 0.1.0 to 0.2.0. Adds columns only, so recorded money is untouched. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE config ADD COLUMN goalName TEXT NOT NULL DEFAULT ''")
+        listOf("goalTarget", "cycleStartedAt", "dismissedIncomeId", "saveFromDay").forEach {
+            db.execSQL("ALTER TABLE config ADD COLUMN $it INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+}

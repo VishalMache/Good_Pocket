@@ -1,0 +1,240 @@
+package com.runway.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.runway.app.capture.InstalledApp
+import com.runway.app.capture.Sources
+import com.runway.app.data.AppState
+import com.runway.app.data.CaptureRecord
+import com.runway.app.data.MerchantRule
+import com.runway.core.Money
+import com.runway.core.PaymentParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Self-healing balances: two numbers bring the ledger back in line with reality. */
+@Composable
+fun CheckInScreen(state: AppState, onSave: (bank: Long, cash: Long) -> Unit, onBack: () -> Unit) {
+    val snapshot = state.snapshot ?: return
+    var bankText by rememberSaveable { mutableStateOf(Money.plain(snapshot.bank.coerceAtLeast(0))) }
+    var cashText by rememberSaveable { mutableStateOf(Money.plain(snapshot.cash.coerceAtLeast(0))) }
+    val bank = Money.parse(bankText)
+    val cash = Money.parse(cashText)
+
+    SubScreen("Money check", onBack) { modifier ->
+        Column(
+            modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("What do you really have right now?", style = MaterialTheme.typography.headlineSmall)
+            Muted("Check your bank app and wallet. Any difference is recorded, with no judgement.")
+            AmountField(bankText, { bankText = it }, "In your bank")
+            AmountField(cashText, { cashText = it }, "Cash in hand")
+            if (bank != null && cash != null) {
+                val gap = bank + cash - snapshot.bank - snapshot.cash
+                Panel {
+                    Text(
+                        when {
+                            gap < 0 -> "${Money.format(-gap)} went untracked. It will be recorded now."
+                            gap > 0 -> "You have ${Money.format(gap)} more than expected. It will be added."
+                            else -> "Everything matches."
+                        },
+                    )
+                }
+            }
+            PrimaryButton("Confirm", enabled = bank != null && cash != null) { onSave(bank!!, cash!!) }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    state: AppState,
+    access: Access,
+    unreadCount: Int,
+    go: (String) -> Unit,
+    onSaveIdentity: (name: String, upi: String) -> Unit,
+    onPinned: (Boolean) -> Unit,
+    onReleaseSavings: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var editIdentity by remember { mutableStateOf(false) }
+    val config = state.config ?: return
+    val saved = state.snapshot?.saved ?: 0
+    val flush = PaddingValues(0.dp)
+
+    SubScreen("Settings", onBack) { modifier ->
+        Column(
+            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SectionTitle("Tracking")
+            Panel(padding = flush) {
+                MenuRow(
+                    Icons.Rounded.Bolt,
+                    "Automatic tracking",
+                    when {
+                        !access.trackingSupported -> "Not in this version"
+                        access.tracking -> "On"
+                        else -> "Off. Tap to set up"
+                    },
+                ) { go("tracking") }
+                MenuRow(Icons.Rounded.Apps, "Apps Tuckday reads", "Add your bank's app") { go("sources") }
+                MenuRow(Icons.Rounded.Storefront, "Remembered payees", "Shops filed without asking") { go("payees") }
+                if (unreadCount > 0) {
+                    MenuRow(Icons.Rounded.AccountBalance, "Messages not understood", "$unreadCount kept on this phone") { go("unread") }
+                }
+            }
+
+            SectionTitle("Your money")
+            Panel(padding = flush) {
+                MenuRow(Icons.Rounded.Tune, "Essentials, reserve and goal") { go("setup?mode=EDIT") }
+                MenuRow(Icons.Rounded.CalendarMonth, "Start a new cycle", "When your money arrives") { go("setup?mode=PAYDAY") }
+                if (saved > 0) {
+                    MenuRow(Icons.Rounded.Savings, "Spend the saved ${Money.format(saved)}", "Also switches saving off", onReleaseSavings)
+                }
+                MenuRow(
+                    Icons.Rounded.Payments,
+                    "Your UPI ID",
+                    config.myUpiId.ifBlank { "Needed for reminders" },
+                ) { editIdentity = true }
+            }
+
+            if (access.notifications) {
+                SectionTitle("Notifications")
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Keep today's number in the notification bar", Modifier.weight(1f))
+                        Switch(config.pinnedNotification, onPinned)
+                    }
+                }
+            }
+
+            Muted(
+                "Version 0.2.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
+                Modifier.padding(vertical = 12.dp),
+            )
+        }
+    }
+
+    if (editIdentity) {
+        IdentityDialog(config, onDismiss = { editIdentity = false }) { name, upi ->
+            onSaveIdentity(name, upi)
+            editIdentity = false
+        }
+    }
+}
+
+/** Lets the user add a bank app that Tuckday does not know about. */
+@Composable
+fun SourcesScreen(sources: Sources, added: Set<String>, onBack: () -> Unit) {
+    // Listing apps takes a moment, so it happens off the main thread.
+    val apps by produceState<List<InstalledApp>?>(null) {
+        value = withContext(Dispatchers.Default) { sources.installedApps() }
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+
+    SubScreen("Apps Tuckday reads", onBack) { modifier ->
+        val list = apps.orEmpty()
+            .filter { PaymentParser.kindOf(it.packageName) == null && it.label.contains(query, ignoreCase = true) }
+            .sortedByDescending { it.packageName in added }
+        LazyColumn(modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp)) {
+            item(key = "intro") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Muted("GPay, PhonePe, Paytm, BHIM and your SMS app are always read. Switch on your bank's app if it sends payment alerts. Choose only money apps.")
+                    NameField(query, { query = it }, "Search apps")
+                }
+            }
+            if (apps == null) item(key = "loading") { Muted("Loading…", Modifier.padding(16.dp)) }
+            items(list, key = { it.packageName }) { app ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(app.label, Modifier.weight(1f))
+                    Switch(app.packageName in added, { sources.set(app.packageName, it) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PayeesScreen(rules: List<MerchantRule>, onForget: (String) -> Unit, onBack: () -> Unit) {
+    SubScreen("Remembered payees", onBack) { modifier ->
+        LazyColumn(
+            modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "intro") { Muted("Payments to these are filed without asking. Forget one to be asked again.") }
+            if (rules.isEmpty()) item(key = "empty") {
+                EmptyState(Icons.Rounded.Storefront, "Nobody yet", "Confirm a captured payment and the payee is remembered.")
+            }
+            items(rules, key = { it.key }) { rule ->
+                Panel(Modifier.animateItem()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(rule.key, style = MaterialTheme.typography.titleSmall)
+                            Muted(rule.category)
+                        }
+                        TextButton({ onForget(rule.key) }) { Text("Forget") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun UnreadScreen(unread: List<CaptureRecord>, onClear: () -> Unit, onBack: () -> Unit) {
+    SubScreen(
+        "Not understood",
+        onBack,
+        actions = { if (unread.isNotEmpty()) TextButton(onClear) { Text("Clear") } },
+    ) { modifier ->
+        LazyColumn(
+            modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "intro") {
+                Muted("These mentioned money but weren't read as payments. Long-press to copy one when reporting it, and remove personal details first.")
+            }
+            items(unread, key = { it.id }) { record ->
+                Panel { SelectionContainer { Text(record.unreadText.orEmpty(), style = MaterialTheme.typography.bodySmall) } }
+            }
+        }
+    }
+}
