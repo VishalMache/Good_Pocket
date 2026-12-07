@@ -171,3 +171,38 @@ object Wishlist {
 
     fun readyAt(addedAt: Long): Long = addedAt + WAIT_HOURS * 3_600_000L
 }
+
+/** For people with no fixed payday: how long the money lasts at the recent pace. */
+data class RunwayEstimate(
+    /** Money free to live on. */
+    val available: Long,
+    /** Average spent a day lately. Zero means nothing has been recorded yet. */
+    val perDay: Long,
+    val days: Int?,
+    val until: LocalDate?,
+)
+
+object Runway {
+    private const val WINDOW = 30L
+    /** One big purchase on the first day should not look like a daily habit. */
+    private const val SHORTEST = 7L
+    private const val LONGEST_SHOWN = 3650L
+
+    fun estimate(entries: List<Entry>, available: Long, today: LocalDate): RunwayEstimate {
+        val first = entries.filter { !it.date.isAfter(today) }.minOfOrNull { it.date } ?: today
+        val span = (ChronoUnit.DAYS.between(first, today) + 1).coerceIn(SHORTEST, WINDOW)
+        val from = today.minusDays(span - 1)
+        val spent = entries.filter { !it.date.isBefore(from) && !it.date.isAfter(today) }.sumOf {
+            when {
+                it.type == TxnType.EXPENSE -> it.amount
+                // Untracked spending found by a balance check counts too.
+                it.type == TxnType.ADJUSTMENT && it.amount < 0 -> -it.amount
+                else -> 0L
+            }
+        }
+        val perDay = spent / span
+        if (perDay <= 0) return RunwayEstimate(available, 0, null, null)
+        val days = (available.coerceAtLeast(0) / perDay).coerceAtMost(LONGEST_SHOWN)
+        return RunwayEstimate(available, perDay, days.toInt(), today.plusDays(days))
+    }
+}

@@ -147,7 +147,7 @@ fun SettingsScreen(
             }
 
             Muted(
-                "Version 0.4.1. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
+                "Version 0.5.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
                 Modifier.padding(vertical = 12.dp),
             )
         }

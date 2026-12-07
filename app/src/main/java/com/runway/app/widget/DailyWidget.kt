@@ -63,6 +63,15 @@ class DailyWidget : GlanceAppWidget() {
                     val muted = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp)
                     if (snapshot == null) {
                         Text("Open Tuckday to set up", style = muted)
+                    } else if (state.runway != null) {
+                        val runway = state.runway!!
+                        Text("Money lasts until", style = muted)
+                        Text(
+                            runway.until?.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")) ?: "—",
+                            style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 28.sp, fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                        )
+                        Text(runway.days?.let { "$it days" } ?: "Add a spend", style = muted)
                     } else {
                         val over = snapshot.leftToday < 0
                         Text(if (over) "Over today by" else "Left today", style = muted)

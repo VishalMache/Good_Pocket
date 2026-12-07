@@ -370,8 +370,12 @@ private fun LendImpact(state: AppState, amount: Long, wallet: Wallet, person: Lo
     val history = if (person > 0) Lending.history(entries, person) else null
     val name = state.people.firstOrNull { it.id == person }?.name
     Panel(Modifier.padding(top = 8.dp)) {
+        val runway = state.runway
         Text(
-            if (after.safeToSpend < 0) "This would eat into your essentials or emergency reserve."
+            if (runway != null && runway.perDay > 0) {
+                val until = state.today.plusDays((runway.available - amount).coerceAtLeast(0) / runway.perDay)
+                "Until it's back, your money lasts until ${dayInSentence(until, state.today)}."
+            } else if (after.safeToSpend < 0) "This would eat into your essentials or emergency reserve."
             else "Your daily limit goes from ${Money.format(before.todayAllowance)} to " +
                 "${Money.format(after.todayAllowance)} until it's back.",
         )

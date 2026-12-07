@@ -106,14 +106,23 @@ data class Config(
     @ColumnInfo(defaultValue = "0") val firstDaysGuard: Boolean = false,
     /** The last day the weekly review was opened. */
     @ColumnInfo(defaultValue = "0") val lastReviewDay: Long = 0,
+    /** No fixed payday: show how long the money lasts instead of a daily number. */
+    @ColumnInfo(defaultValue = "0") val runwayMode: Boolean = false,
 ) {
     val start: LocalDate get() = LocalDate.ofEpochDay(startDay)
     val payday: LocalDate get() = LocalDate.ofEpochDay(paydayDay)
-    fun toPlan() = Plan(
-        start, payday, emergency, rollover, savedCarried,
-        if (saveFromDay > 0) LocalDate.ofEpochDay(saveFromDay) else start,
-        firstDaysGuard,
-    )
+    fun toPlan(today: LocalDate = LocalDate.now()): Plan {
+        // Without a payday, essentials renew each calendar month and nothing is saved or held back.
+        if (runwayMode) {
+            val month = today.withDayOfMonth(1)
+            return Plan(month, month.plusMonths(1), emergency, Rollover.SPREAD, savedCarried)
+        }
+        return Plan(
+            start, payday, emergency, rollover, savedCarried,
+            if (saveFromDay > 0) LocalDate.ofEpochDay(saveFromDay) else start,
+            firstDaysGuard,
+        )
+    }
 }
 
 @Entity(tableName = "merchant_rule")
@@ -186,7 +195,7 @@ interface LedgerDao {
     entities = [
         Txn::class, Person::class, Essential::class, Config::class, MerchantRule::class, CaptureRecord::class, Wish::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class RunwayDatabase : RoomDatabase() {
@@ -216,5 +225,12 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
             "CREATE TABLE IF NOT EXISTS `wish` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                 "`name` TEXT NOT NULL, `price` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `reminded` INTEGER NOT NULL)",
         )
+    }
+}
+
+/** 0.4 to 0.5. Adds one setting. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE config ADD COLUMN runwayMode INTEGER NOT NULL DEFAULT 0")
     }
 }

@@ -16,6 +16,8 @@ import com.runway.app.R
 import com.runway.app.data.AppState
 import com.runway.app.data.Txn
 import com.runway.core.Money
+import com.runway.core.RunwayEstimate
+import java.time.format.DateTimeFormatter
 import com.runway.core.TxnType
 
 class Notifier(private val context: Context) {
@@ -65,8 +67,11 @@ class Notifier(private val context: Context) {
         post(
             DAILY_ID,
             builder(DAILY)
-                .setContentTitle(headline(snapshot.leftToday))
-                .setContentText("${Money.format(snapshot.todayAllowance)} a day · ${state.daysLabel} to go")
+                .setContentTitle(state.runway?.let(::runwayHeadline) ?: headline(snapshot.leftToday))
+                .setContentText(
+                    state.runway?.let { "About ${Money.format(it.perDay)} a day lately" }
+                        ?: "${Money.format(snapshot.todayAllowance)} a day · ${state.daysLabel} to go",
+                )
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
@@ -89,7 +94,7 @@ class Notifier(private val context: Context) {
         }
         val builder = builder(PAYMENTS)
             .setContentTitle(title)
-            .setContentText(headline(snapshot.leftToday))
+            .setContentText(state.runway?.let(::runwayHeadline) ?: headline(snapshot.leftToday))
             .setAutoCancel(true)
             .setContentIntent(open("add?txnId=${txn.id}"))
 
@@ -131,6 +136,10 @@ class Notifier(private val context: Context) {
 
     private fun headline(left: Long) =
         if (left >= 0) "${Money.format(left)} left today" else "${Money.format(-left)} over today's limit"
+
+    private fun runwayHeadline(runway: RunwayEstimate) =
+        runway.until?.let { "Money lasts until ${it.format(DateTimeFormatter.ofPattern("d MMM"))}" }
+            ?: "${Money.format(runway.available.coerceAtLeast(0))} free to use"
 
     private fun paymentId(txnId: Long) = 1000 + (txnId % 100_000).toInt()
 

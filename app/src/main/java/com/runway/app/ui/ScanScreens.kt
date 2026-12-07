@@ -242,15 +242,21 @@ fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: 
                         state.today,
                     )
                     Panel(Modifier.fillMaxWidth()) {
-                        Wishlist.daysOfSpending(amount, before.todayAllowance)?.let {
+                        Wishlist.daysOfSpending(amount, state.dayWorth)?.let {
                             Text("This is $it days of spending", style = MaterialTheme.typography.titleLarge)
                         }
-                        Text(
+                        val runway = state.runway
+                        if (runway != null) {
+                            if (runway.perDay > 0) {
+                                val until = state.today.plusDays((runway.available - amount).coerceAtLeast(0) / runway.perDay)
+                                Text("Your money would last until ${dayInSentence(until, state.today)}.")
+                            }
+                        } else Text(
                             if (after.leftToday >= 0) "${Money.format(after.leftToday)} would be left today."
                             else "You'd be ${Money.format(-after.leftToday)} over today's limit.",
                             color = if (after.leftToday < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         )
-                        Muted("Tomorrow's limit: ${Money.format(after.tomorrowAllowance)}")
+                        if (runway == null) Muted("Tomorrow's limit: ${Money.format(after.tomorrowAllowance)}")
                     }
                 }
                 SectionTitle("What is it for?")

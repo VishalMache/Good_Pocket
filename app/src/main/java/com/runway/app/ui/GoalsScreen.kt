@@ -98,7 +98,7 @@ fun GoalsScreen(
         }
         items(state.wishes, key = { "wish-${it.id}" }) { wish ->
             WishCard(
-                wish, snapshot?.todayAllowance ?: 0, now,
+                wish, state.dayWorth, now,
                 onBuy = { go("add?type=EXPENSE&wishId=${wish.id}") },
                 onDrop = { onDeleteWish(wish) },
                 modifier = Modifier.animateItem(),

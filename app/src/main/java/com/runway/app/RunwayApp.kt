@@ -7,6 +7,7 @@ import com.runway.app.capture.CaptureProcessor
 import com.runway.app.capture.Sources
 import com.runway.app.data.MIGRATION_1_2
 import com.runway.app.data.MIGRATION_2_3
+import com.runway.app.data.MIGRATION_3_4
 import com.runway.app.data.Repository
 import com.runway.app.data.RunwayDatabase
 import com.runway.app.notify.Notifier
@@ -21,7 +22,7 @@ class RunwayApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val database by lazy {
-        Room.databaseBuilder(this, RunwayDatabase::class.java, "runway.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+        Room.databaseBuilder(this, RunwayDatabase::class.java, "runway.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     }
     val sources by lazy { Sources(this) }
     val repository by lazy { Repository(database) }

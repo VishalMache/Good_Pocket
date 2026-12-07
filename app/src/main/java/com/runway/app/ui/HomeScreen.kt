@@ -47,6 +47,7 @@ import com.runway.core.Ledger
 import com.runway.core.Money
 import com.runway.core.Recurring
 import com.runway.core.Rollover
+import com.runway.core.RunwayEstimate
 import com.runway.core.Snapshot
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
@@ -68,7 +69,10 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "hero") { Hero(state, snapshot) }
+        item(key = "hero") {
+            val runway = state.runway
+            if (runway != null) RunwayHero(runway) else Hero(state, snapshot)
+        }
         item(key = "actions") { QuickActions(go) }
         item(key = "scan") {
             Panel(padding = PaddingValues(0.dp)) {
@@ -88,7 +92,7 @@ fun HomeScreen(
                     onDismiss = { onNotMonthlyMoney(arrived.id) },
                 ) { go("setup?mode=PAYDAY") }
             }
-        } else if (snapshot.cycleEnded) {
+        } else if (snapshot.cycleEnded && !state.runwayMode) {
             item(key = "ended") {
                 Nudge(
                     "Has your money arrived?",
@@ -141,7 +145,7 @@ fun HomeScreen(
         }
 
         item(key = "money-title") { SectionTitle("Your money") }
-        item(key = "money") { MoneyCard(snapshot, go) }
+        item(key = "money") { MoneyCard(snapshot, state.runwayMode, go) }
 
         if (state.recurring.isNotEmpty()) {
             item(key = "essentials-title") { SectionTitle("Essentials this cycle") }
@@ -233,6 +237,30 @@ private fun Hero(state: AppState, snapshot: Snapshot) {
 }
 
 @Composable
+private fun RunwayHero(runway: RunwayEstimate) {
+    val soft = Color.White.copy(alpha = 0.78f)
+    val days = runway.days
+    val low = days != null && days < 14
+    Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).background(heroBrush(low)).padding(22.dp)) {
+        Text("Your money lasts until", color = soft, style = MaterialTheme.typography.titleSmall)
+        Text(
+            runway.until?.format(DateTimeFormatter.ofPattern("d MMM")) ?: "—",
+            color = Color.White,
+            style = MaterialTheme.typography.displayLarge,
+        )
+        Spacer(Modifier.height(10.dp))
+        if (days == null) {
+            HeroNote("Record some spending and a date appears")
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeroNote(if (days == 1) "1 day at your recent pace" else "$days days at your recent pace")
+                HeroNote("About ${Money.format(runway.perDay)} a day · ${Money.format(runway.available.coerceAtLeast(0))} free")
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeroNote(text: String) {
     Text(
         text,
@@ -287,7 +315,7 @@ private fun Goal(state: AppState, snapshot: Snapshot, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MoneyCard(snapshot: Snapshot, go: (String) -> Unit) {
+private fun MoneyCard(snapshot: Snapshot, runwayMode: Boolean, go: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val kept = snapshot.reserved + snapshot.emergency + snapshot.saved + snapshot.debtReserved + snapshot.fundsReserved
     Panel {
@@ -333,7 +361,9 @@ private fun MoneyCard(snapshot: Snapshot, go: (String) -> Unit) {
             }
         }
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton({ go("setup?mode=PAYDAY") }, Modifier.weight(1f)) { Text("Money arrived", maxLines = 1) }
+            if (!runwayMode) {
+                OutlinedButton({ go("setup?mode=PAYDAY") }, Modifier.weight(1f)) { Text("Money arrived", maxLines = 1) }
+            }
             OutlinedButton({ go("checkin") }, Modifier.weight(1f)) { Text("Check balances", maxLines = 1) }
         }
     }

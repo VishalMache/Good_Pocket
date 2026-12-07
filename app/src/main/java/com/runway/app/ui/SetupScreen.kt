@@ -85,6 +85,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
     var rollover by rememberSaveable { mutableStateOf(config?.rollover ?: Rollover.SPREAD) }
     var goalName by rememberSaveable { mutableStateOf(config?.goalName.orEmpty()) }
     var goalText by rememberSaveable { mutableStateOf(config?.goalTarget?.takeIf { it > 0 }?.let(Money::plain).orEmpty()) }
+    var noPayday by rememberSaveable { mutableStateOf(config?.runwayMode ?: false) }
     var guard by rememberSaveable { mutableStateOf(config?.firstDaysGuard ?: false) }
     var step by rememberSaveable { mutableIntStateOf(0) }
 
@@ -92,7 +93,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
     val money = Money.parse(moneyText) ?: 0
     val cash = Money.parse(cashText) ?: 0
     val emergency = Money.parse(emergencyText) ?: 0
-    val plan = PlanInput(payday, emergency, rollover, essentials, goalName.trim(), Money.parse(goalText) ?: 0, guard)
+    val plan = PlanInput(payday, emergency, rollover, essentials, goalName.trim(), Money.parse(goalText) ?: 0, guard, noPayday)
 
     val steps = when (mode) {
         SetupMode.ONBOARD -> listOf("welcome", "money", "date", "essentials", "safety")
@@ -147,7 +148,16 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
                     }
                     if (show("date")) {
                         Heading("When does money next arrive?", "Your daily number spreads what you have until then.")
-                        DateChoice(payday, state.today) { paydayDay = it.toEpochDay() }
+                        if (!noPayday) DateChoice(payday, state.today) { paydayDay = it.toEpochDay() }
+                        Panel(onClick = { noPayday = !noPayday }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("No fixed payday", style = MaterialTheme.typography.titleMedium)
+                                    Muted("For freelancers. Tuckday shows how long your money lasts instead of a daily limit.")
+                                }
+                                Switch(noPayday, { noPayday = it })
+                            }
+                        }
                     }
                     if (show("essentials")) {
                         Heading("What must you pay for before then?", "This money is set aside, so you can't spend it by accident.")
@@ -156,18 +166,20 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
                     if (show("safety")) {
                         Heading("Keep something for emergencies", "Optional, but it saves you on a bad week.")
                         AmountField(emergencyText, { emergencyText = it }, "Emergency reserve")
-                        SectionTitle("When you spend less than your daily limit")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Chip("Raise later days", rollover == Rollover.SPREAD) { rollover = Rollover.SPREAD }
-                            Chip("Save it for a goal", rollover == Rollover.SAVE) { rollover = Rollover.SAVE }
+                        if (!noPayday) {
+                            SectionTitle("When you spend less than your daily limit")
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Chip("Raise later days", rollover == Rollover.SPREAD) { rollover = Rollover.SPREAD }
+                                Chip("Save it for a goal", rollover == Rollover.SAVE) { rollover = Rollover.SAVE }
+                            }
                         }
-                        AnimatedVisibility(rollover == Rollover.SAVE) {
+                        AnimatedVisibility(rollover == Rollover.SAVE && !noPayday) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NameField(goalName, { goalName = it }, "Saving for (like: trip home)")
                                 AmountField(goalText, { goalText = it }, "Target amount (optional)")
                             }
                         }
-                        AnimatedVisibility(rollover == Rollover.SPREAD) {
+                        AnimatedVisibility(rollover == Rollover.SPREAD && !noPayday) {
                             Panel(onClick = { guard = !guard }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -178,7 +190,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
                                 }
                             }
                         }
-                        Preview(state, mode, money, cash, plan)
+                        if (!noPayday) Preview(state, mode, money, cash, plan)
                     }
                 }
             }

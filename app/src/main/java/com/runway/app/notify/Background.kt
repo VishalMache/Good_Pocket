@@ -70,7 +70,7 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         if (prefs.getLong("lastDay", 0) == today) return Result.success()
         prefs.edit().putLong("lastDay", today).apply()
 
-        if (state.snapshot?.cycleEnded == true) {
+        if (state.snapshot?.cycleEnded == true && !state.runwayMode) {
             app.notifier.reminder(2, "Has your money arrived?", "Start a new cycle to get a fresh daily number.", "setup?mode=PAYDAY")
         } else if (state.checkInDue) {
             app.notifier.reminder(3, "Weekly money check", "Two numbers keep your daily limit honest.", "checkin")

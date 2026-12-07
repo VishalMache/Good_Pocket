@@ -8,6 +8,8 @@ import com.runway.core.NameMatch
 import com.runway.core.Payday
 import com.runway.core.Recurring
 import com.runway.core.Rollover
+import com.runway.core.Runway
+import com.runway.core.RunwayEstimate
 import com.runway.core.Snapshot
 import com.runway.core.Spend
 import com.runway.core.Subscriptions
@@ -35,6 +37,20 @@ data class AppState(
     val wishes: List<Wish> = emptyList(),
 ) {
     /** Essentials that repeat. Sinking funds are kept apart. */
+    val runwayMode get() = config?.runwayMode == true
+
+    /** Set only in runway mode. */
+    val runway: RunwayEstimate?
+        get() {
+            val s = snapshot ?: return null
+            if (!runwayMode) return null
+            val available = s.bank + s.cash - s.emergency - s.owing - s.fundsReserved
+            return Runway.estimate(txns.map { it.toEntry() }, available, today)
+        }
+
+    /** What "a day of spending" means: the daily limit, or the recent pace when there is no payday. */
+    val dayWorth: Long get() = runway?.perDay ?: snapshot?.todayAllowance ?: 0
+
     val recurring get() = essentials.filter { !it.isFund }
     val funds get() = essentials.filter { it.isFund }
 
@@ -46,11 +62,11 @@ data class AppState(
     /** Recently arrived money that looks like the start of a new cycle. */
     val monthlyMoney: Txn?
         get() {
-            val config = config ?: return null
+            val config = config?.takeIf { !it.runwayMode } ?: return null
             return txns.firstOrNull { isMonthlyMoney(it, config) }
         }
 
-    fun isMonthlyMoney(txn: Txn, config: Config) = txn.type == TxnType.INCOME &&
+    fun isMonthlyMoney(txn: Txn, config: Config) = !config.runwayMode && txn.type == TxnType.INCOME &&
         txn.at > config.cycleStartedAt && !txn.date.isBefore(config.start) && txn.id != config.dismissedIncomeId &&
         repaymentCandidates(txn).isEmpty() && Payday.looksLikeMonthlyMoney(txn.amount, txn.date, config.payday)
 
@@ -113,6 +129,7 @@ data class PlanInput(
     val goalName: String = "",
     val goalTarget: Long = 0,
     val firstDaysGuard: Boolean = false,
+    val runwayMode: Boolean = false,
 )
 
 class Repository(private val db: RunwayDatabase) {
@@ -140,7 +157,7 @@ class Repository(private val db: RunwayDatabase) {
         val wishes = values[5] as List<Wish>
         val entries = txns.map { it.toEntry() }
         val snapshot = config?.let {
-            Ledger.snapshot(entries, essentials.map(Essential::toCommitment), it.toPlan(), day)
+            Ledger.snapshot(entries, essentials.map(Essential::toCommitment), it.toPlan(day), day)
         }
         AppState(config, txns, people, essentials, snapshot, Ledger.receivables(entries), day, Ledger.debts(entries), wishes)
     }
@@ -172,6 +189,7 @@ class Repository(private val db: RunwayDatabase) {
                     goalTarget = plan.goalTarget,
                     cycleStartedAt = System.currentTimeMillis(),
                     firstDaysGuard = plan.firstDaysGuard,
+                    runwayMode = plan.runwayMode,
                 ),
             )
         }
@@ -197,6 +215,7 @@ class Repository(private val db: RunwayDatabase) {
                     cycleStartedAt = System.currentTimeMillis(),
                     saveFromDay = 0,
                     firstDaysGuard = plan.firstDaysGuard,
+                    runwayMode = plan.runwayMode,
                 ),
             )
         }
@@ -219,6 +238,7 @@ class Repository(private val db: RunwayDatabase) {
                     goalName = plan.goalName,
                     goalTarget = plan.goalTarget,
                     firstDaysGuard = plan.firstDaysGuard,
+                    runwayMode = plan.runwayMode,
                     // What is already saved stays saved when saving is switched off.
                     savedCarried = if (stopsSaving) before.snapshot?.saved ?: 0 else config.savedCarried,
                     saveFromDay = if (startsSaving) before.today.toEpochDay() else config.saveFromDay,
