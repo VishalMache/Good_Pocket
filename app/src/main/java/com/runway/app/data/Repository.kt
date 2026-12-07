@@ -1,11 +1,18 @@
 package com.runway.app.data
 
 import androidx.room.withTransaction
+import com.runway.core.Charge
+import com.runway.core.Frequency
 import com.runway.core.Ledger
 import com.runway.core.NameMatch
 import com.runway.core.Payday
+import com.runway.core.Recurring
 import com.runway.core.Rollover
 import com.runway.core.Snapshot
+import com.runway.core.Spend
+import com.runway.core.Subscriptions
+import com.runway.core.Weekly
+import com.runway.core.WeeklyReview
 import com.runway.core.TxnType
 import com.runway.core.Wallet
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +30,14 @@ data class AppState(
     val snapshot: Snapshot?,
     val owed: Map<Long, Long>,
     val today: LocalDate,
+    /** What you owe each person. */
+    val debts: Map<Long, Long> = emptyMap(),
+    val wishes: List<Wish> = emptyList(),
 ) {
+    /** Essentials that repeat. Sinking funds are kept apart. */
+    val recurring get() = essentials.filter { !it.isFund }
+    val funds get() = essentials.filter { it.isFund }
+
     val onboarded get() = config != null
     val review get() = txns.filter { it.needsReview }
     val checkInDue get() = config != null && today.toEpochDay() - config.lastCheckInDay >= 7
@@ -52,9 +66,42 @@ data class AppState(
     /** The earliest day money from this person was expected, while they still owe something. */
     fun dueDate(personId: Long): LocalDate? {
         if (personId !in owed) return null
-        return txns.filter { it.personId == personId && it.type == TxnType.LEND && it.dueDay != null }
-            .maxByOrNull { it.at }?.dueDay?.let(LocalDate::ofEpochDay)
+        return latestDue(personId, TxnType.LEND)
     }
+
+    /** The day money borrowed from this person must be paid back, while something is still owed. */
+    fun debtDueDate(personId: Long): LocalDate? {
+        if (personId !in debts) return null
+        return latestDue(personId, TxnType.BORROW)
+    }
+
+    private fun latestDue(personId: Long, type: TxnType) =
+        txns.filter { it.personId == personId && it.type == type && it.dueDay != null }
+            .maxByOrNull { it.at }?.dueDay?.let(LocalDate::ofEpochDay)
+
+    /** Payments from captured payees, minus payees already filed under an essential. */
+    private val charges: List<Charge>
+        get() {
+            val filed = txns.filter { it.commitmentId != null }.mapNotNull { it.merchantKey }.toSet()
+            return txns.filter { it.type == TxnType.EXPENSE && it.merchantKey != null && it.merchantKey !in filed }
+                .map { Charge(it.merchantKey!!, it.merchantName ?: it.merchantKey, it.amount, it.date) }
+        }
+
+    /** Payments that repeat at a steady amount and interval, except ones the user waved away. */
+    fun subscriptions(dismissed: Set<String>): List<Recurring> = Subscriptions.detect(charges, today, dismissed)
+
+    fun weeklyReview(): WeeklyReview = Weekly.review(
+        txns.filter { it.type == TxnType.EXPENSE }.map { Spend(it.date, it.amount, it.category ?: "Other") },
+        today,
+    )
+
+    /** The weekly review is offered once a week, from the seventh day after the last one. */
+    val reviewDue: Boolean
+        get() = config != null && txns.any { it.type == TxnType.EXPENSE } &&
+            today.toEpochDay() - config.lastReviewDay >= 7 && today.toEpochDay() - config.startDay >= 3
+
+    /** Wishes whose waiting time is over. */
+    fun readyWishes(now: Long): List<Wish> = wishes.filter { now >= com.runway.core.Wishlist.readyAt(it.addedAt) }
 }
 
 /** The values chosen on the setup and payday screens. */
@@ -65,6 +112,7 @@ data class PlanInput(
     val essentials: List<Essential>,
     val goalName: String = "",
     val goalTarget: Long = 0,
+    val firstDaysGuard: Boolean = false,
 )
 
 class Repository(private val db: RunwayDatabase) {
@@ -78,13 +126,23 @@ class Repository(private val db: RunwayDatabase) {
     val rules: Flow<List<MerchantRule>> = dao.rules()
 
     val state: Flow<AppState> = combine(
-        dao.txns(), dao.people(), dao.essentials(), dao.config(), today,
-    ) { txns, people, essentials, config, day ->
+        dao.txns(), dao.people(), dao.essentials(), dao.config(), today, dao.wishes(),
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val txns = values[0] as List<Txn>
+        @Suppress("UNCHECKED_CAST")
+        val people = values[1] as List<Person>
+        @Suppress("UNCHECKED_CAST")
+        val essentials = values[2] as List<Essential>
+        val config = values[3] as Config?
+        val day = values[4] as LocalDate
+        @Suppress("UNCHECKED_CAST")
+        val wishes = values[5] as List<Wish>
         val entries = txns.map { it.toEntry() }
         val snapshot = config?.let {
             Ledger.snapshot(entries, essentials.map(Essential::toCommitment), it.toPlan(), day)
         }
-        AppState(config, txns, people, essentials, snapshot, Ledger.receivables(entries), day)
+        AppState(config, txns, people, essentials, snapshot, Ledger.receivables(entries), day, Ledger.debts(entries), wishes)
     }
 
     fun refreshDate() {
@@ -113,6 +171,7 @@ class Repository(private val db: RunwayDatabase) {
                     goalName = plan.goalName,
                     goalTarget = plan.goalTarget,
                     cycleStartedAt = System.currentTimeMillis(),
+                    firstDaysGuard = plan.firstDaysGuard,
                 ),
             )
         }
@@ -137,6 +196,7 @@ class Repository(private val db: RunwayDatabase) {
                     goalTarget = plan.goalTarget,
                     cycleStartedAt = System.currentTimeMillis(),
                     saveFromDay = 0,
+                    firstDaysGuard = plan.firstDaysGuard,
                 ),
             )
         }
@@ -158,6 +218,7 @@ class Repository(private val db: RunwayDatabase) {
                     rollover = plan.rollover,
                     goalName = plan.goalName,
                     goalTarget = plan.goalTarget,
+                    firstDaysGuard = plan.firstDaysGuard,
                     // What is already saved stays saved when saving is switched off.
                     savedCarried = if (stopsSaving) before.snapshot?.saved ?: 0 else config.savedCarried,
                     saveFromDay = if (startsSaving) before.today.toEpochDay() else config.saveFromDay,
@@ -169,7 +230,8 @@ class Repository(private val db: RunwayDatabase) {
 
     private suspend fun saveEssentials(old: List<Essential>, new: List<Essential>) {
         val kept = new.map { it.id }.toSet()
-        old.filter { it.id !in kept }.forEach { dao.delete(it) }
+        // Sinking funds are managed on their own screen, so the plan screens never remove them.
+        old.filter { !it.isFund && it.id !in kept }.forEach { dao.delete(it) }
         // Negative ids mark rows added on screen that the database has not numbered yet.
         new.forEach { dao.upsert(if (it.id < 0) it.copy(id = 0) else it) }
     }
@@ -213,6 +275,20 @@ class Repository(private val db: RunwayDatabase) {
                     } else {
                         dao.insert(income)
                         main = main.copy(amount = owed)
+                    }
+                }
+            }
+            if (main.type == TxnType.PAYBACK && main.personId != null) {
+                val others = dao.txns().first().filter { it.id != main.id }.map { it.toEntry() }
+                val owing = Ledger.debts(others)[main.personId] ?: 0
+                if (main.amount > owing) {
+                    val extra = main.amount - owing
+                    val spend = main.copy(id = 0, type = TxnType.EXPENSE, amount = extra, personId = null, category = "Other", dueDay = null)
+                    if (owing == 0L) {
+                        main = spend.copy(id = main.id)
+                    } else {
+                        dao.insert(spend)
+                        main = main.copy(amount = owing)
                     }
                 }
             }
@@ -269,11 +345,68 @@ class Repository(private val db: RunwayDatabase) {
 
     suspend fun rename(person: Person, name: String) = dao.update(person.copy(name = name.trim()))
 
-    /** Moves the date money is expected back, which lives on the latest loan. */
-    suspend fun setDueDate(personId: Long, date: LocalDate?) {
-        val latest = current().txns.filter { it.personId == personId && it.type == TxnType.LEND }.maxByOrNull { it.at }
+    /** Moves the date money is due, which lives on the latest loan or borrowing. */
+    suspend fun setDueDate(personId: Long, date: LocalDate?, type: TxnType = TxnType.LEND) {
+        val latest = current().txns.filter { it.personId == personId && it.type == type }.maxByOrNull { it.at }
             ?: return
         dao.update(latest.copy(dueDay = date?.toEpochDay()))
         onChanged()
     }
+
+    // ---- sinking funds ----
+
+    suspend fun saveFund(fund: Essential) {
+        val now = LocalDate.now().toEpochDay()
+        dao.upsert(fund.copy(frequency = Frequency.GOAL, startDay = if (fund.startDay > 0) fund.startDay else now))
+        onChanged()
+    }
+
+    suspend fun deleteFund(fund: Essential) {
+        db.withTransaction {
+            dao.untag(fund.id)
+            dao.delete(fund)
+        }
+        onChanged()
+    }
+
+    // ---- repeating payments ----
+
+    /** Files a detected repeating payment as an essential and tags the payments already made this cycle. */
+    suspend fun addSubscription(found: Recurring) {
+        val config = current().config ?: return
+        db.withTransaction {
+            val id = dao.insertEssential(Essential(name = found.name, amount = found.amount, frequency = found.every))
+            dao.upsert(MerchantRule(found.key, "Bills", id))
+            dao.txnsSince(config.cycleStartedAt.coerceAtMost(config.start.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()))
+                .filter { it.merchantKey == found.key && it.type == TxnType.EXPENSE }
+                .forEach { dao.update(it.copy(commitmentId = id, category = it.category ?: "Bills")) }
+        }
+        onChanged()
+    }
+
+    // ---- scan and pay ----
+
+    /** Records a scanned payment, or labels it if tracking already noticed it. */
+    suspend fun completeScanPay(amount: Long, name: String, category: String, since: Long) {
+        val noticed = dao.txnsSince(since - 60_000L)
+            .firstOrNull { it.auto && it.type == TxnType.EXPENSE && it.amount == amount }
+        save(
+            noticed?.copy(category = category)
+                ?: Txn(type = TxnType.EXPENSE, amount = amount, category = category, note = name),
+        )
+    }
+
+    // ---- wishlist ----
+
+    suspend fun addWish(name: String, price: Long) = dao.upsert(Wish(name = name.trim(), price = price))
+
+    suspend fun deleteWish(wish: Wish) = dao.delete(wish)
+
+    /** Wishes that have waited long enough and not been mentioned yet. */
+    suspend fun wishesToRemind(now: Long): List<Wish> =
+        dao.wishesReadyBefore(now - com.runway.core.Wishlist.WAIT_HOURS * 3_600_000L)
+
+    suspend fun markReminded(wish: Wish) = dao.upsert(wish.copy(reminded = true))
+
+    suspend fun markReviewed() = updateConfig { it.copy(lastReviewDay = LocalDate.now().toEpochDay()) }
 }

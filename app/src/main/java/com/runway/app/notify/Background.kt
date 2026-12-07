@@ -54,6 +54,17 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val state = app.repository.current()
         if (state.config == null || LocalTime.now().hour !in 10..20) return Result.success()
 
+        // A wish is mentioned once, when its 48 hours are up.
+        app.repository.wishesToRemind(System.currentTimeMillis()).forEach { wish ->
+            app.notifier.reminder(
+                500 + (wish.id % 400).toInt(),
+                "Still want ${wish.name}?",
+                "You've waited 48 hours. Decide now, or let it go.",
+                "goals",
+            )
+            app.repository.markReminded(wish)
+        }
+
         val prefs = applicationContext.getSharedPreferences("reminders", Context.MODE_PRIVATE)
         val today = state.today.toEpochDay()
         if (prefs.getLong("lastDay", 0) == today) return Result.success()
@@ -70,6 +81,16 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     100 + person.toInt(),
                     "${state.personName(person)} was due to pay today",
                     "${Money.format(amount)} still owed. Tap to send a reminder.",
+                    "friends",
+                )
+            }
+        }
+        state.debts.forEach { (person, amount) ->
+            if (state.debtDueDate(person) == state.today) {
+                app.notifier.reminder(
+                    200 + person.toInt(),
+                    "You owe ${state.personName(person)} today",
+                    "${Money.format(amount)} is due. It's already kept aside.",
                     "friends",
                 )
             }

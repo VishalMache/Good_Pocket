@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.SouthWest
 import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material3.HorizontalDivider
@@ -41,9 +42,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.runway.app.data.AppState
+import com.runway.core.Frequency
+import com.runway.core.Ledger
 import com.runway.core.Money
+import com.runway.core.Recurring
 import com.runway.core.Rollover
 import com.runway.core.Snapshot
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 @Composable
@@ -52,6 +57,9 @@ fun HomeScreen(
     trackingOff: Boolean,
     go: (String) -> Unit,
     onNotMonthlyMoney: (Long) -> Unit,
+    dismissedSubscriptions: Set<String>,
+    onAddSubscription: (Recurring) -> Unit,
+    onDismissSubscription: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snapshot = state.snapshot ?: return
@@ -62,6 +70,11 @@ fun HomeScreen(
     ) {
         item(key = "hero") { Hero(state, snapshot) }
         item(key = "actions") { QuickActions(go) }
+        item(key = "scan") {
+            Panel(padding = PaddingValues(0.dp)) {
+                MenuRow(Icons.Rounded.QrCodeScanner, "Scan & pay", "See what it costs you before you pay") { go("scan") }
+            }
+        }
 
         val arrived = state.monthlyMoney
         if (arrived != null) {
@@ -94,6 +107,24 @@ fun HomeScreen(
                 Modifier.animateItem(),
             ) { go("review") }
         }
+        if (state.reviewDue) item(key = "week") {
+            Nudge("Your week in 60 seconds", "Where the money went, and one thing to try.", "Open", Modifier.animateItem()) {
+                go("week")
+            }
+        }
+        val subscription = state.subscriptions(dismissedSubscriptions).firstOrNull()
+        if (subscription != null) item(key = "subscription-${subscription.key}") {
+            val every = if (subscription.every == Frequency.MONTHLY) "monthly" else "weekly"
+            Nudge(
+                "${subscription.name} looks like a $every payment",
+                "${Money.format(subscription.amount)} each time, next around ${subscription.next.format(DateTimeFormatter.ofPattern("d MMM"))}. " +
+                    "Add it as an essential and Tuckday keeps that money aside.",
+                "Add it",
+                Modifier.animateItem(),
+                dismiss = "Not this",
+                onDismiss = { onDismissSubscription(subscription.key) },
+            ) { onAddSubscription(subscription) }
+        }
         if (state.checkInDue) item(key = "checkin") {
             Nudge("Weekly money check", "Two numbers keep your daily limit honest.", "Check now", Modifier.animateItem()) {
                 go("checkin")
@@ -112,7 +143,7 @@ fun HomeScreen(
         item(key = "money-title") { SectionTitle("Your money") }
         item(key = "money") { MoneyCard(snapshot, go) }
 
-        if (state.essentials.isNotEmpty()) {
+        if (state.recurring.isNotEmpty()) {
             item(key = "essentials-title") { SectionTitle("Essentials this cycle") }
             item(key = "essentials") {
                 Panel(onClick = { go("setup?mode=EDIT") }) {
@@ -144,7 +175,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun Bar(value: Long, total: Long, modifier: Modifier = Modifier) {
+fun Bar(value: Long, total: Long, modifier: Modifier = Modifier) {
     val fraction = if (total > 0) (value.toFloat() / total).coerceIn(0f, 1f) else 0f
     val shown by animateFloatAsState(fraction, tween(500), label = "bar")
     LinearProgressIndicator(
@@ -190,9 +221,12 @@ private fun Hero(state: AppState, snapshot: Snapshot) {
             snapshot.safeToSpend < 0 -> HeroNote("${Money.format(-snapshot.safeToSpend)} short of essentials and reserve")
             snapshot.cycleEnded -> HeroNote("Spreading what's left over 7 days")
             snapshot.daysLeft == 1 -> HeroNote("Last day before your money arrives")
-            else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeroNote("${state.daysLabel} to go")
-                HeroNote("Tomorrow ${Money.format(snapshot.tomorrowAllowance)}")
+            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroNote("${state.daysLabel} to go")
+                    HeroNote("Tomorrow ${Money.format(snapshot.tomorrowAllowance)}")
+                }
+                if (snapshot.guardActive) HeroNote("Kept 20% lower for your first ${Ledger.GUARD_DAYS} days")
             }
         }
     }
@@ -255,7 +289,7 @@ private fun Goal(state: AppState, snapshot: Snapshot, onClick: () -> Unit) {
 @Composable
 private fun MoneyCard(snapshot: Snapshot, go: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val kept = snapshot.reserved + snapshot.emergency + snapshot.saved
+    val kept = snapshot.reserved + snapshot.emergency + snapshot.saved + snapshot.debtReserved + snapshot.fundsReserved
     Panel {
         Row {
             Column(Modifier.weight(1f)) {
@@ -288,6 +322,11 @@ private fun MoneyCard(snapshot: Snapshot, go: (String) -> Unit) {
                 Line("Kept for essentials", "−" + Money.format(snapshot.reserved))
                 Line("Emergency reserve", "−" + Money.format(snapshot.emergency))
                 if (snapshot.saved > 0) Line("Saved", "−" + Money.format(snapshot.saved))
+                if (snapshot.fundsReserved > 0) Line("Sinking funds", "−" + Money.format(snapshot.fundsReserved))
+                if (snapshot.debtReserved > 0) Line("Money you owe, due soon", "−" + Money.format(snapshot.debtReserved))
+                if (snapshot.owing > snapshot.debtReserved) {
+                    Muted("You also owe ${Money.format(snapshot.owing - snapshot.debtReserved)} that falls due after your next payday.")
+                }
                 if (snapshot.receivable > 0) {
                     Muted("Friends owe you ${Money.format(snapshot.receivable)}. It counts only once it's back.")
                 }

@@ -27,6 +27,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,13 +56,15 @@ import com.runway.app.data.Config
 import com.runway.app.data.Person
 import com.runway.app.share.Reminder
 import com.runway.core.Money
+import com.runway.core.TxnType
 import java.time.LocalDate
 
 private const val DAY_MILLIS = 86_400_000L
 
-private fun dueText(state: AppState, personId: Long): Pair<String, Boolean> {
-    if (personId !in state.owed) return "Settled" to false
-    val due = state.dueDate(personId) ?: return "No date set" to false
+private fun dueText(state: AppState, personId: Long, debt: Boolean = false): Pair<String, Boolean> {
+    val owedTo = if (debt) state.debts else state.owed
+    if (personId !in owedTo) return "Settled" to false
+    val due = (if (debt) state.debtDueDate(personId) else state.dueDate(personId)) ?: return "No date set" to false
     val late = due.isBefore(state.today)
     return (if (late) "Was due " else "Due ") + dayInSentence(due, state.today) to late
 }
@@ -70,7 +74,9 @@ fun FriendsScreen(state: AppState, go: (String) -> Unit, modifier: Modifier = Mo
     // Whoever is most overdue comes first.
     val owing = state.people.filter { it.id in state.owed }
         .sortedBy { state.dueDate(it.id)?.toEpochDay() ?: Long.MAX_VALUE }
-    val settled = state.people.filter { it.id !in state.owed }
+    val iOwe = state.people.filter { it.id in state.debts }
+        .sortedBy { state.debtDueDate(it.id)?.toEpochDay() ?: Long.MAX_VALUE }
+    val settled = state.people.filter { it.id !in state.owed && it.id !in state.debts }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -82,21 +88,34 @@ fun FriendsScreen(state: AppState, go: (String) -> Unit, modifier: Modifier = Mo
                 Muted("Friends owe you")
                 Text(Money.format(animatedAmount(state.owed.values.sum())), style = MaterialTheme.typography.displaySmall)
                 Muted("Not counted as spendable until it comes back.")
+                if (state.debts.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Muted("You owe")
+                    Text(Money.format(animatedAmount(state.debts.values.sum())), style = MaterialTheme.typography.headlineMedium)
+                    Muted("Kept aside from your daily limit once it falls due before your next payday.")
+                }
+            }
+        }
+        item(key = "borrowed") {
+            OutlinedButton({ go("add?type=BORROW") }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+                Text("I borrowed money")
             }
         }
         if (state.people.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.Rounded.Group, "No lending yet", "Tap Lend money and it shows up here until it's repaid.")
+            EmptyState(Icons.Rounded.Group, "Nothing lent or borrowed", "Tap Lend money and it shows up here until it's repaid.")
         }
         if (owing.isNotEmpty()) item(key = "owing-title") { SectionTitle("Waiting for") }
-        items(owing, key = { it.id }) { PersonRow(state, it, Modifier.animateItem()) { go("friend/${it.id}") } }
+        items(owing, key = { "owed-${it.id}" }) { PersonRow(state, it, false, Modifier.animateItem()) { go("friend/${it.id}") } }
+        if (iOwe.isNotEmpty()) item(key = "debt-title") { SectionTitle("You owe") }
+        items(iOwe, key = { "debt-${it.id}" }) { PersonRow(state, it, true, Modifier.animateItem()) { go("friend/${it.id}") } }
         if (settled.isNotEmpty()) item(key = "settled-title") { SectionTitle("Settled") }
-        items(settled, key = { it.id }) { PersonRow(state, it, Modifier.animateItem()) { go("friend/${it.id}") } }
+        items(settled, key = { "settled-${it.id}" }) { PersonRow(state, it, false, Modifier.animateItem()) { go("friend/${it.id}") } }
     }
 }
 
 @Composable
-private fun PersonRow(state: AppState, person: Person, modifier: Modifier, onClick: () -> Unit) {
-    val (text, late) = dueText(state, person.id)
+private fun PersonRow(state: AppState, person: Person, debt: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val (text, late) = dueText(state, person.id, debt)
     Panel(modifier, onClick = onClick, padding = PaddingValues(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Initial(person.name)
@@ -109,7 +128,8 @@ private fun PersonRow(state: AppState, person: Person, modifier: Modifier, onCli
                     color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            state.owed[person.id]?.let { Text(Money.format(it), style = MaterialTheme.typography.titleLarge) }
+            val amount = if (debt) state.debts[person.id] else state.owed[person.id]
+            amount?.let { Text(Money.format(it), style = MaterialTheme.typography.titleLarge) }
         }
     }
 }
@@ -129,16 +149,18 @@ fun FriendScreen(
     go: (String) -> Unit,
     onSaveIdentity: (name: String, upi: String) -> Unit,
     onRename: (Person, String) -> Unit,
-    onDueDate: (LocalDate?) -> Unit,
+    onDueDate: (TxnType, LocalDate?) -> Unit,
     onBack: () -> Unit,
 ) {
     val person = state.people.firstOrNull { it.id == personId } ?: return
     val owed = state.owed[personId]
+    val owing = state.debts[personId]
     var identity by remember { mutableStateOf(false) }
     var remind by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<TxnType?>(null) }
     val (due, late) = dueText(state, personId)
+    val (debtDue, debtLate) = dueText(state, personId, debt = true)
 
     SubScreen(
         person.name,
@@ -150,7 +172,7 @@ fun FriendScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item(key = "balance") {
+            if (owed != null || owing == null) item(key = "balance") {
                 Panel {
                     Muted(if (owed == null) "All settled" else "Owes you")
                     Text(Money.format(animatedAmount(owed ?: 0)), style = MaterialTheme.typography.displayLarge)
@@ -161,8 +183,22 @@ fun FriendScreen(
                                 Modifier.weight(1f),
                                 color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            TextButton({ picking = true }) { Text("Change date") }
+                            TextButton({ picking = TxnType.LEND }) { Text("Change date") }
                         }
+                    }
+                }
+            }
+            if (owing != null) item(key = "debt") {
+                Panel {
+                    Muted("You owe")
+                    Text(Money.format(animatedAmount(owing)), style = MaterialTheme.typography.displayLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            debtDue,
+                            Modifier.weight(1f),
+                            color = if (debtLate) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton({ picking = TxnType.BORROW }) { Text("Change date") }
                     }
                 }
             }
@@ -177,8 +213,19 @@ fun FriendScreen(
                         FilledTonalButton({ go("add?type=LEND&personId=$personId") }, Modifier.weight(1f)) { Text("Lend more") }
                     }
                 }
-            } else item(key = "lend") {
-                PrimaryButton("Lend money") { go("add?type=LEND&personId=$personId") }
+            }
+            if (owing != null) item(key = "payback") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (owed == null) PrimaryButton("I paid back") { go("add?type=PAYBACK&personId=$personId") }
+                    else FilledTonalButton({ go("add?type=PAYBACK&personId=$personId") }, Modifier.fillMaxWidth()) { Text("I paid back") }
+                    FilledTonalButton({ go("add?type=BORROW&personId=$personId") }, Modifier.fillMaxWidth()) { Text("Borrow more") }
+                }
+            }
+            if (owed == null && owing == null) item(key = "lend") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton("Lend money") { go("add?type=LEND&personId=$personId") }
+                    FilledTonalButton({ go("add?type=BORROW&personId=$personId") }, Modifier.fillMaxWidth()) { Text("Borrow money") }
+                }
             }
             item(key = "history-title") { SectionTitle("History") }
             items(state.txns.filter { it.personId == personId }, key = { it.id }) { txn ->
@@ -211,17 +258,18 @@ fun FriendScreen(
             dismissButton = { TextButton({ renaming = false }) { Text("Cancel") } },
         )
     }
-    if (picking) {
-        val picker = rememberDatePickerState(initialSelectedDateMillis = state.dueDate(personId)?.toEpochDay()?.times(DAY_MILLIS))
+    picking?.let { kind ->
+        val current = if (kind == TxnType.BORROW) state.debtDueDate(personId) else state.dueDate(personId)
+        val picker = rememberDatePickerState(initialSelectedDateMillis = current?.toEpochDay()?.times(DAY_MILLIS))
         DatePickerDialog(
-            onDismissRequest = { picking = false },
+            onDismissRequest = { picking = null },
             confirmButton = {
                 TextButton({
-                    picker.selectedDateMillis?.let { onDueDate(LocalDate.ofEpochDay(it / DAY_MILLIS)) }
-                    picking = false
+                    picker.selectedDateMillis?.let { onDueDate(kind, LocalDate.ofEpochDay(it / DAY_MILLIS)) }
+                    picking = null
                 }) { Text("OK") }
             },
-            dismissButton = { TextButton({ onDueDate(null); picking = false }) { Text("No date") } },
+            dismissButton = { TextButton({ onDueDate(kind, null); picking = null }) { Text("No date") } },
         ) { DatePicker(picker) }
     }
 }

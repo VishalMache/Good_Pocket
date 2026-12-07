@@ -246,7 +246,7 @@ fun SubScreen(
 private fun txnIcon(txn: Txn): ImageVector = when (txn.type) {
     TxnType.EXPENSE -> categoryIcon(txn.category) ?: Icons.Rounded.AccountBalanceWallet
     TxnType.INCOME -> Icons.Rounded.SouthWest
-    TxnType.LEND, TxnType.REPAYMENT -> Icons.Rounded.Handshake
+    TxnType.LEND, TxnType.REPAYMENT, TxnType.BORROW, TxnType.PAYBACK -> Icons.Rounded.Handshake
     TxnType.TRANSFER -> Icons.Rounded.SwapHoriz
     TxnType.OPENING, TxnType.ADJUSTMENT -> Icons.Rounded.Tune
 }
@@ -260,6 +260,8 @@ fun txnTitle(txn: Txn, state: AppState): String {
         TxnType.TRANSFER -> if (txn.wallet == Wallet.BANK) "Bank to cash" else "Cash to bank"
         TxnType.LEND -> "Lent to $person"
         TxnType.REPAYMENT -> "$person paid back"
+        TxnType.BORROW -> "Borrowed from $person"
+        TxnType.PAYBACK -> "Paid back $person"
         TxnType.ADJUSTMENT -> txn.category ?: "Balance correction"
     }
 }
@@ -274,8 +276,8 @@ fun TxnRow(txn: Txn, state: AppState, modifier: Modifier = Modifier, showDay: Bo
         dayLabel(txn.date, state.today).takeIf { showDay },
     ).joinToString(" · ")
     val signed = when (txn.type) {
-        TxnType.EXPENSE, TxnType.LEND -> "−" + Money.format(txn.amount)
-        TxnType.INCOME, TxnType.REPAYMENT -> "+" + Money.format(txn.amount)
+        TxnType.EXPENSE, TxnType.LEND, TxnType.PAYBACK -> "−" + Money.format(txn.amount)
+        TxnType.INCOME, TxnType.REPAYMENT, TxnType.BORROW -> "+" + Money.format(txn.amount)
         else -> Money.format(txn.amount)
     }
     Row(
@@ -292,7 +294,7 @@ fun TxnRow(txn: Txn, state: AppState, modifier: Modifier = Modifier, showDay: Bo
             Muted(detail)
         }
         Spacer(Modifier.width(8.dp))
-        val incoming = txn.type == TxnType.INCOME || txn.type == TxnType.REPAYMENT
+        val incoming = txn.type == TxnType.INCOME || txn.type == TxnType.REPAYMENT || txn.type == TxnType.BORROW
         Text(
             signed,
             style = MaterialTheme.typography.titleMedium,

@@ -28,6 +28,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -66,6 +67,7 @@ private fun Frequency.label() = when (this) {
     Frequency.DAILY -> "a day"
     Frequency.WEEKLY -> "a week"
     Frequency.MONTHLY -> "a month"
+    Frequency.GOAL -> "by a date"
 }
 
 /** First setup, the payday ritual and plan editing share the same questions. */
@@ -78,18 +80,19 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
         val existing = config?.payday?.takeIf { it.isAfter(state.today) && mode == SetupMode.EDIT }
         mutableStateOf((existing ?: state.today.plusMonths(1)).toEpochDay())
     }
-    var essentials by remember { mutableStateOf(state.essentials) }
+    var essentials by remember { mutableStateOf(state.recurring) }
     var emergencyText by rememberSaveable { mutableStateOf(config?.emergency?.takeIf { it > 0 }?.let(Money::plain).orEmpty()) }
     var rollover by rememberSaveable { mutableStateOf(config?.rollover ?: Rollover.SPREAD) }
     var goalName by rememberSaveable { mutableStateOf(config?.goalName.orEmpty()) }
     var goalText by rememberSaveable { mutableStateOf(config?.goalTarget?.takeIf { it > 0 }?.let(Money::plain).orEmpty()) }
+    var guard by rememberSaveable { mutableStateOf(config?.firstDaysGuard ?: false) }
     var step by rememberSaveable { mutableIntStateOf(0) }
 
     val payday = LocalDate.ofEpochDay(paydayDay)
     val money = Money.parse(moneyText) ?: 0
     val cash = Money.parse(cashText) ?: 0
     val emergency = Money.parse(emergencyText) ?: 0
-    val plan = PlanInput(payday, emergency, rollover, essentials, goalName.trim(), Money.parse(goalText) ?: 0)
+    val plan = PlanInput(payday, emergency, rollover, essentials, goalName.trim(), Money.parse(goalText) ?: 0, guard)
 
     val steps = when (mode) {
         SetupMode.ONBOARD -> listOf("welcome", "money", "date", "essentials", "safety")
@@ -162,6 +165,17 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NameField(goalName, { goalName = it }, "Saving for (like: trip home)")
                                 AmountField(goalText, { goalText = it }, "Target amount (optional)")
+                            }
+                        }
+                        AnimatedVisibility(rollover == Rollover.SPREAD) {
+                            Panel(onClick = { guard = !guard }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Go gently at first", style = MaterialTheme.typography.titleMedium)
+                                        Muted("Keeps your daily limit 20% lower for the first ${Ledger.GUARD_DAYS} days, when most overspending happens. The rest is spread over later days.")
+                                    }
+                                    Switch(guard, { guard = it })
+                                }
                             }
                         }
                         Preview(state, mode, money, cash, plan)
@@ -277,7 +291,7 @@ private fun Essentials(items: List<Essential>, onChange: (List<Essential>) -> Un
                     NameField(name, { name = it }, "Name")
                     AmountField(amountText, { amountText = it }, "Amount")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Frequency.entries.forEach { Chip(it.label(), frequency == it) { frequency = it } }
+                        Frequency.entries.filter { it != Frequency.GOAL }.forEach { Chip(it.label(), frequency == it) { frequency = it } }
                     }
                 }
             },
@@ -325,10 +339,11 @@ private fun Preview(state: AppState, mode: SetupMode, money: Long, cash: Long, i
             keeping && config!!.rollover == Rollover.SAVE -> config.toPlan().savingSince
             else -> state.today
         },
+        firstDaysGuard = input.firstDaysGuard,
     )
     val result = Ledger.snapshot(
         state.txns.map { it.toEntry() } + extra,
-        input.essentials.map { it.toCommitment() },
+        (input.essentials + state.funds).map { it.toCommitment() },
         plan,
         state.today,
     )

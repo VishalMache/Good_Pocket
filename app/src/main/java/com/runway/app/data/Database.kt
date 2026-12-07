@@ -41,11 +41,11 @@ data class Txn(
     /** Captured automatically and not yet confirmed. It already counts in the balances. */
     val needsReview: Boolean = false,
     val auto: Boolean = false,
-    /** For money lent: the day it is expected back. */
+    /** For money lent: the day it is expected back. For money borrowed: the day it must be paid back. */
     val dueDay: Long? = null,
 ) {
     val date: LocalDate get() = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
-    fun toEntry() = Entry(id, type, amount, wallet, date, at, personId, commitmentId)
+    fun toEntry() = Entry(id, type, amount, wallet, date, at, personId, commitmentId, dueDay)
 }
 
 @Entity(tableName = "person")
@@ -57,9 +57,29 @@ data class Essential(
     val name: String,
     val amount: Long,
     val frequency: Frequency,
+    /** Sinking funds only: the day the money is needed, and the day setting it aside began. Zero means none. */
+    @ColumnInfo(defaultValue = "0") val dueDay: Long = 0,
+    @ColumnInfo(defaultValue = "0") val startDay: Long = 0,
 ) {
-    fun toCommitment() = Commitment(id, name, amount, frequency)
+    val isFund get() = frequency == Frequency.GOAL
+
+    fun toCommitment() = Commitment(
+        id, name, amount, frequency,
+        dueOn = dueDay.takeIf { it > 0 }?.let(LocalDate::ofEpochDay),
+        since = startDay.takeIf { it > 0 }?.let(LocalDate::ofEpochDay),
+    )
 }
+
+/** Something the user wants but has agreed to wait for. */
+@Entity(tableName = "wish")
+data class Wish(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val price: Long,
+    val addedAt: Long = System.currentTimeMillis(),
+    /** Set once the "still want it?" reminder has gone out. */
+    val reminded: Boolean = false,
+)
 
 /** A single row: the current money cycle and the user's preferences. */
 @Entity(tableName = "config")
@@ -82,12 +102,17 @@ data class Config(
     @ColumnInfo(defaultValue = "0") val dismissedIncomeId: Long = 0,
     /** Zero means saving has applied since the cycle began. */
     @ColumnInfo(defaultValue = "0") val saveFromDay: Long = 0,
+    /** Keeps the first days after payday lower. */
+    @ColumnInfo(defaultValue = "0") val firstDaysGuard: Boolean = false,
+    /** The last day the weekly review was opened. */
+    @ColumnInfo(defaultValue = "0") val lastReviewDay: Long = 0,
 ) {
     val start: LocalDate get() = LocalDate.ofEpochDay(startDay)
     val payday: LocalDate get() = LocalDate.ofEpochDay(paydayDay)
     fun toPlan() = Plan(
         start, payday, emergency, rollover, savedCarried,
         if (saveFromDay > 0) LocalDate.ofEpochDay(saveFromDay) else start,
+        firstDaysGuard,
     )
 }
 
@@ -130,7 +155,14 @@ interface LedgerDao {
     @Update suspend fun update(person: Person)
 
     @Upsert suspend fun upsert(essential: Essential)
+    @Insert suspend fun insertEssential(essential: Essential): Long
     @Delete suspend fun delete(essential: Essential)
+    @Query("UPDATE txn SET commitmentId = NULL WHERE commitmentId = :id") suspend fun untag(id: Long)
+
+    @Query("SELECT * FROM wish ORDER BY addedAt") fun wishes(): Flow<List<Wish>>
+    @Query("SELECT * FROM wish WHERE reminded = 0 AND addedAt <= :before") suspend fun wishesReadyBefore(before: Long): List<Wish>
+    @Upsert suspend fun upsert(wish: Wish)
+    @Delete suspend fun delete(wish: Wish)
 
     @Upsert suspend fun upsert(config: Config)
 
@@ -151,8 +183,10 @@ interface LedgerDao {
 }
 
 @Database(
-    entities = [Txn::class, Person::class, Essential::class, Config::class, MerchantRule::class, CaptureRecord::class],
-    version = 2,
+    entities = [
+        Txn::class, Person::class, Essential::class, Config::class, MerchantRule::class, CaptureRecord::class, Wish::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class RunwayDatabase : RoomDatabase() {
@@ -166,5 +200,21 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         listOf("goalTarget", "cycleStartedAt", "dismissedIncomeId", "saveFromDay").forEach {
             db.execSQL("ALTER TABLE config ADD COLUMN $it INTEGER NOT NULL DEFAULT 0")
         }
+    }
+}
+
+/** 0.2.0 to 0.3.0. Adds columns and one table, so recorded money is untouched. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf("dueDay", "startDay").forEach {
+            db.execSQL("ALTER TABLE essential ADD COLUMN $it INTEGER NOT NULL DEFAULT 0")
+        }
+        listOf("firstDaysGuard", "lastReviewDay").forEach {
+            db.execSQL("ALTER TABLE config ADD COLUMN $it INTEGER NOT NULL DEFAULT 0")
+        }
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `wish` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `price` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `reminded` INTEGER NOT NULL)",
+        )
     }
 }

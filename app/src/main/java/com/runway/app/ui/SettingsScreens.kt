@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -122,6 +123,7 @@ fun SettingsScreen(
 
             SectionTitle("Your money")
             Panel(padding = flush) {
+                MenuRow(Icons.Rounded.BarChart, "Your week", "Where the money went") { go("week") }
                 MenuRow(Icons.Rounded.Tune, "Essentials, reserve and goal") { go("setup?mode=EDIT") }
                 MenuRow(Icons.Rounded.CalendarMonth, "Start a new cycle", "When your money arrives") { go("setup?mode=PAYDAY") }
                 if (saved > 0) {
@@ -145,7 +147,7 @@ fun SettingsScreen(
             }
 
             Muted(
-                "Version 0.2.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
+                "Version 0.4.1. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
                 Modifier.padding(vertical = 12.dp),
             )
         }

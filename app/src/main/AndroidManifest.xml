@@ -5,6 +5,8 @@
     <!-- No INTERNET permission: the app cannot send data anywhere. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Lets the user pick their bank app from the apps on their home screen. -->
     <queries>

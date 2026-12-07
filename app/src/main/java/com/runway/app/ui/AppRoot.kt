@@ -2,6 +2,7 @@ package com.runway.app.ui
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -18,7 +19,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Settings as SettingsGear
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -28,6 +31,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -56,7 +60,13 @@ import androidx.navigation.navArgument
 import com.runway.app.RunwayApp
 import com.runway.app.capture.PaymentListener
 import com.runway.app.data.AppState
+import com.runway.app.data.Essential
 import com.runway.app.data.Txn
+import com.runway.app.pay.PendingPay
+import com.runway.core.Money
+import com.runway.core.UpiLink
+import com.runway.app.data.Wish
+import com.runway.core.Recurring
 import com.runway.core.TxnType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -65,10 +75,11 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     HOME("home", "Home", Icons.Rounded.Home),
     ACTIVITY("activity", "Activity", Icons.Rounded.ReceiptLong),
     FRIENDS("friends", "Friends", Icons.Rounded.Group),
+    GOALS("goals", "Goals", Icons.Rounded.Savings),
 }
 
 private const val MAIN = "main"
-private const val ADD = "add?type={type}&txnId={txnId}&personId={personId}"
+private const val ADD = "add?type={type}&txnId={txnId}&personId={personId}&wishId={wishId}&essentialId={essentialId}"
 
 @Composable
 fun AppRoot(app: RunwayApp, requestedRoute: String?, onRouteHandled: () -> Unit) {
@@ -128,6 +139,8 @@ private fun Routes(
     val unread = repository.unread.collectAsStateWithLifecycle(initialValue = emptyList())
     val rules = repository.rules.collectAsStateWithLifecycle(initialValue = emptyList())
     val added = app.sources.added.collectAsStateWithLifecycle()
+    val prefs = remember { context.getSharedPreferences("dismissed", android.content.Context.MODE_PRIVATE) }
+    var dismissedSubscriptions by remember { mutableStateOf(prefs.getStringSet("subscriptions", emptySet()).orEmpty().toSet()) }
 
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         onPermissionChanged()
@@ -185,6 +198,31 @@ private fun Routes(
         }
     }
 
+    // Asked on return from the payment app. Also checked on start, in case Android closed Tuckday meanwhile.
+    var pending by remember { mutableStateOf<PendingPay?>(null) }
+    LifecycleResumeEffect(Unit) {
+        pending = PendingPay.load(context)
+        onPauseOrDispose {}
+    }
+    pending?.let { pay ->
+        fun finish() {
+            PendingPay.clear(context)
+            pending = null
+        }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Did the payment go through?") },
+            text = { Text("${Money.format(pay.amount)} to ${pay.name}") },
+            confirmButton = {
+                TextButton({
+                    act { repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at) }
+                    finish()
+                }) { Text("Yes, I paid") }
+            },
+            dismissButton = { TextButton({ finish() }) { Text("No") } },
+        )
+    }
+
     fun NavBackStackEntry.isAdd() = destination.route == ADD
 
     NavHost(
@@ -201,6 +239,16 @@ private fun Routes(
                 onTab = { tab = it },
                 go = ::go,
                 onNotMonthlyMoney = { act { repository.dismissMonthlyMoney(it) } },
+                dismissedSubscriptions = dismissedSubscriptions,
+                onAddSubscription = { found -> act { repository.addSubscription(found) } },
+                onDismissSubscription = { key ->
+                    dismissedSubscriptions = dismissedSubscriptions + key
+                    prefs.edit().putStringSet("subscriptions", dismissedSubscriptions).apply()
+                },
+                onSaveFund = { fund -> act { repository.saveFund(fund) } },
+                onDeleteFund = { fund -> act { repository.deleteFund(fund) } },
+                onAddWish = { name, price -> act { repository.addWish(name, price) } },
+                onDeleteWish = { wish -> act { repository.deleteWish(wish) } },
             )
         }
 
@@ -210,6 +258,8 @@ private fun Routes(
                 navArgument("type") { type = NavType.StringType; defaultValue = TxnType.EXPENSE.name },
                 navArgument("txnId") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("personId") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("wishId") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("essentialId") { type = NavType.LongType; defaultValue = 0L },
             ),
         ) { entry ->
             val state = latestState.value
@@ -217,6 +267,7 @@ private fun Routes(
             val txnId = args?.getLong("txnId") ?: 0L
             // Read once: the screen keeps its own edits.
             val existing = remember(txnId) { state.txns.firstOrNull { it.id == txnId } }
+            val wish = remember(args) { state.wishes.firstOrNull { it.id == args?.getLong("wishId") } }
             if (txnId != 0L && existing == null) {
                 LaunchedEffect(Unit) { back() }
             } else key(args.toString()) {
@@ -226,7 +277,16 @@ private fun Routes(
                     existing = existing,
                     startType = TxnType.valueOf(args?.getString("type") ?: TxnType.EXPENSE.name),
                     startPerson = args?.getLong("personId")?.takeIf { it > 0 },
-                    onSave = { txn, newPerson -> save(txn, newPerson); back() },
+                    startAmount = wish?.price ?: 0,
+                    startNote = wish?.name.orEmpty(),
+                    startCategory = if (wish != null) "Shopping" else null,
+                    startEssential = args?.getLong("essentialId") ?: 0L,
+                    onSave = { txn, newPerson ->
+                        save(txn, newPerson)
+                        // Buying a wished-for thing ends the wait.
+                        if (wish != null) act { repository.deleteWish(wish) }
+                        back()
+                    },
                     onDelete = { delete(it); back() },
                     onBack = ::back,
                 )
@@ -242,7 +302,7 @@ private fun Routes(
             FriendScreen(
                 latestState.value, id, ::go, ::saveIdentity,
                 onRename = { person, name -> act { repository.rename(person, name) } },
-                onDueDate = { act { repository.setDueDate(id, it) } },
+                onDueDate = { type, date -> act { repository.setDueDate(id, date, type) } },
                 onBack = ::back,
             )
         }
@@ -276,6 +336,28 @@ private fun Routes(
                     }
                 },
                 onBack = if (mode == SetupMode.ONBOARD) null else ::back,
+            )
+        }
+
+        composable("scan") {
+            ScanScreen(
+                onFound = { text ->
+                    nav.navigate("pay?code=${Uri.encode(text)}") { popUpTo("scan") { inclusive = true } }
+                },
+                onBack = ::back,
+            )
+        }
+        composable("pay?code={code}", arguments = listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { entry ->
+            val link = remember(entry) { UpiLink.parse(entry.arguments?.getString("code").orEmpty()) }
+            if (link == null) LaunchedEffect(Unit) { back() }
+            else PayScreen(latestState.value, link, onBack = ::back, onHandedOver = ::back)
+        }
+
+        composable("week") {
+            WeekScreen(
+                latestState.value,
+                onDone = { act { repository.markReviewed() }; back() },
+                onBack = ::back,
             )
         }
 
@@ -313,6 +395,13 @@ private fun MainTabs(
     onTab: (Tab) -> Unit,
     go: (String) -> Unit,
     onNotMonthlyMoney: (Long) -> Unit,
+    dismissedSubscriptions: Set<String>,
+    onAddSubscription: (Recurring) -> Unit,
+    onDismissSubscription: (String) -> Unit,
+    onSaveFund: (Essential) -> Unit,
+    onDeleteFund: (Essential) -> Unit,
+    onAddWish: (String, Long) -> Unit,
+    onDeleteWish: (Wish) -> Unit,
 ) {
     // Keeps each tab's scroll position and filters.
     val saved = rememberSaveableStateHolder()
@@ -341,8 +430,8 @@ private fun MainTabs(
             }
         },
         floatingActionButton = {
-            // Home has its own quick actions, so the button would only cover them.
-            AnimatedVisibility(tab != Tab.HOME, enter = scaleIn(), exit = scaleOut()) {
+            // Home and Goals have their own buttons, so this one would only cover them.
+            AnimatedVisibility(tab == Tab.ACTIVITY || tab == Tab.FRIENDS, enter = scaleIn(), exit = scaleOut()) {
                 val lending = tab == Tab.FRIENDS
                 ExtendedFloatingActionButton(
                     text = { Text(if (lending) "Lend money" else "Add") },
@@ -365,9 +454,13 @@ private fun MainTabs(
                         trackingOff = access.trackingSupported && !access.tracking,
                         go = go,
                         onNotMonthlyMoney = onNotMonthlyMoney,
+                        dismissedSubscriptions = dismissedSubscriptions,
+                        onAddSubscription = onAddSubscription,
+                        onDismissSubscription = onDismissSubscription,
                     )
                     Tab.ACTIVITY -> ActivityScreen(state, go)
                     Tab.FRIENDS -> FriendsScreen(state, go)
+                    Tab.GOALS -> GoalsScreen(state, go, onSaveFund, onDeleteFund, onAddWish, onDeleteWish)
                 }
             }
         }

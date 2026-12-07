@@ -29,7 +29,10 @@ private enum class Filter(val label: String, val matches: (Txn) -> Boolean) {
     REVIEW("To confirm", { it.needsReview }),
     SPENT("Spent", { it.type == TxnType.EXPENSE }),
     RECEIVED("Received", { it.type == TxnType.INCOME }),
-    FRIENDS("Friends", { it.type == TxnType.LEND || it.type == TxnType.REPAYMENT }),
+    FRIENDS(
+        "Friends",
+        { it.type == TxnType.LEND || it.type == TxnType.REPAYMENT || it.type == TxnType.BORROW || it.type == TxnType.PAYBACK },
+    ),
 }
 
 @Composable
