@@ -132,6 +132,9 @@ fun HomeScreen(
             if (runway != null) RunwayNumber(runway) else DailyNumber(state, snapshot)
         }
         item(key = "actions") { QuickActions(go) }
+        item(key = "quick") {
+            Panel { MenuRow(Ic.Edit, "Type or say it", "Like: 40 chai, 60 auto") { go("quick") } }
+        }
 
         items(if (allPrompts) prompts else prompts.take(1), key = { it.key }) { prompt ->
             Nudge(

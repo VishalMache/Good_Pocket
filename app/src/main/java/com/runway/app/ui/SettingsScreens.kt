@@ -1,5 +1,8 @@
 package com.runway.app.ui
 
+import java.time.format.DateTimeFormatter
+import androidx.compose.material3.AlertDialog
+import android.content.Intent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -88,6 +91,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
 ) {
     var editIdentity by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     val config = state.config ?: return
     val saved = state.snapshot?.saved ?: 0
     val flush = PaddingValues(0.dp)
@@ -146,6 +150,10 @@ fun SettingsScreen(
                 ) { editIdentity = true }
             }
 
+            Section("Family") {
+                MenuRow(Ic.Group, "Share my status", "How you're doing, with no amounts") { sharing = true }
+            }
+
             if (access.notifications) {
                 Panel {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -160,10 +168,27 @@ fun SettingsScreen(
             }
 
             Muted(
-                "Version 0.8.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
+                "Version 0.9.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
                 Modifier.padding(vertical = 8.dp),
             )
         }
+    }
+
+    if (sharing) {
+        val message = statusMessage(state)
+        AlertDialog(
+            onDismissRequest = { sharing = false },
+            title = { Text("This is all they get") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton({
+                    sharing = false
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
+                    context.startActivity(Intent.createChooser(send, "Share with"))
+                }) { Text("Share") }
+            },
+            dismissButton = { TextButton({ sharing = false }) { Text("Cancel") } },
+        )
     }
 
     if (editIdentity) {
@@ -172,6 +197,31 @@ fun SettingsScreen(
             editIdentity = false
         }
     }
+}
+
+/** A summary for family: whether the money will last, and nothing about what it was spent on. */
+private fun statusMessage(state: AppState): String {
+    val day = DateTimeFormatter.ofPattern("d MMM")
+    val snapshot = state.snapshot ?: return "No status yet."
+    val runway = state.runway
+    val config = state.config
+    val status = if (runway != null) {
+        val until = runway.until
+        when {
+            runway.available <= 0 -> "I've run short."
+            until == null -> "I'm okay for now."
+            else -> "My money should last until about ${until.format(day)}."
+        }
+    } else {
+        val payday = config?.payday?.takeIf { it.isAfter(state.today) }
+        val next = if (payday != null) " My next money is due on ${payday.format(day)}." else ""
+        when {
+            snapshot.safeToSpend < 0 -> "I'm short for what I still have to pay.$next"
+            snapshot.leftToday < 0 -> "I went over my budget today, but my essentials are covered.$next"
+            else -> "I'm on track.$next"
+        }
+    }
+    return "My money check, ${state.today.format(day)}: $status (from Tuckday)"
 }
 
 /** Lets the user add a bank app that Tuckday does not know about. */

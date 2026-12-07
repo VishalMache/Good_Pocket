@@ -281,6 +281,23 @@ private fun Routes(
             }
         }
 
+        composable("quick") {
+            QuickScreen(
+                latestState.value,
+                onSave = { entries ->
+                    // One job in order, so a new name used twice becomes one person.
+                    act {
+                        entries.forEach { (txn, newPerson) ->
+                            val personId = newPerson?.let { repository.personId(it) } ?: txn.personId
+                            repository.save(txn.copy(personId = personId))
+                        }
+                    }
+                    back()
+                },
+                onBack = ::back,
+            )
+        }
+
         composable("review") {
             ReviewScreen(latestState.value, ::go, onSave = { save(it) }, onDelete = ::delete, onBack = ::back)
         }
