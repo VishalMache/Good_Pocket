@@ -1,9 +1,16 @@
 package com.runway.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -14,19 +21,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Handshake
-import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -114,12 +114,20 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
     SubScreen(title, back) { modifier ->
         Column(modifier.fillMaxSize().imePadding()) {
             if (steps.size > 1) {
-                val progress by animateFloatAsState((index + 1f) / steps.size, label = "progress")
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    drawStopIndicator = {},
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    steps.indices.forEach {
+                        val fill by animateColorAsState(
+                            if (it <= index) pocket.brand else MaterialTheme.colorScheme.surfaceVariant,
+                            label = "progress",
+                        )
+                        Box(Modifier.weight(1f).height(3.dp).background(fill))
+                    }
+                    Muted("${index + 1} of ${steps.size}", Modifier.padding(start = 4.dp))
+                }
             }
             AnimatedContent(
                 targetState = index,
@@ -129,7 +137,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
             ) { shownIndex ->
                 val current = steps[shownIndex]
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     fun show(name: String) = current == name || current == "all"
@@ -212,19 +220,23 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
 
 @Composable
 private fun Welcome() {
-    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Tuckday", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Heading("Know what you can spend today", "Not what's in your bank. What's really free to use.")
-        Point(Icons.Rounded.Today, "One daily number", "Essentials and your reserve are already taken out.")
-        Point(Icons.Rounded.Bolt, "Payments noticed for you", "Turn on tracking and stop typing every spend.")
-        Point(Icons.Rounded.Handshake, "Money you lent", "It stays out of your budget until it comes back.")
+        Point(Ic.Today, "One daily number", "Essentials and your reserve are already taken out.")
+        Point(Ic.Bolt, "Payments noticed for you", "Turn on tracking and stop typing every spend.")
+        Point(Ic.Handshake, "Money you lent", "It stays out of your budget until it comes back.")
         Muted("No account and no internet. Your records stay on this phone.")
     }
 }
 
 @Composable
 private fun Point(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        IconBadge(icon, MaterialTheme.colorScheme.primaryContainer, size = 44)
+    Row(
+        Modifier.padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        IconBadge(icon, MaterialTheme.colorScheme.primary)
         Column {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Muted(body)
@@ -243,9 +255,9 @@ private fun Heading(title: String, body: String) {
 @Composable
 private fun DateChoice(payday: LocalDate, today: LocalDate, onChange: (LocalDate) -> Unit) {
     var picking by remember { mutableStateOf(false) }
-    OutlinedButton({ picking = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-        val days = payday.toEpochDay() - today.toEpochDay()
-        Text("${payday.format(longDate)} · in $days days", Modifier.padding(vertical = 8.dp))
+    val days = payday.toEpochDay() - today.toEpochDay()
+    Panel {
+        MenuRow(Ic.Today, payday.format(longDate), "In $days days. Tap to change") { picking = true }
     }
     if (picking) {
         val dayMillis = 86_400_000L
@@ -279,7 +291,7 @@ private fun Essentials(items: List<Essential>, onChange: (List<Essential>) -> Un
                     Text(item.name, style = MaterialTheme.typography.titleMedium)
                     Muted("${Money.format(item.amount)} ${item.frequency.label()}")
                 }
-                IconButton({ onChange(items - item) }) { Icon(Icons.Rounded.Close, "Remove ${item.name}") }
+                IconButton({ onChange(items - item) }) { Icon(Ic.Close, "Remove ${item.name}") }
             }
         }
     }
@@ -359,18 +371,22 @@ private fun Preview(state: AppState, mode: SetupMode, money: Long, cash: Long, i
         plan,
         state.today,
     )
-    Panel {
+    Headline(warning = result.safeToSpend < 0) {
         if (result.safeToSpend < 0) {
+            Eyebrow("Short by")
+            Text(Money.format(-result.safeToSpend), style = MaterialTheme.typography.displayMedium)
             Text(
-                "Short by ${Money.format(-result.safeToSpend)}",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.error,
+                "Your essentials and reserve are more than the money you have. Lower one of them, or continue and see it on the home screen.",
+                style = MaterialTheme.typography.bodyMedium,
             )
-            Text("Your essentials and reserve are more than the money you have. Lower one of them, or continue and see it on the home screen.")
         } else {
-            Muted("You can spend")
-            Text("${Money.format(animatedAmount(result.todayAllowance))} a day", style = MaterialTheme.typography.headlineMedium)
-            Muted("${Money.format(result.safeToSpend)} flexible money over ${result.daysLeft} days")
+            Eyebrow("Safe to spend a day")
+            Text(Money.format(animatedAmount(result.todayAllowance)), style = MaterialTheme.typography.displayLarge)
+            Text(
+                "${Money.format(result.safeToSpend)} flexible money over ${result.daysLeft} days",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }

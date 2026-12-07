@@ -1,5 +1,18 @@
 package com.runway.app.ui
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material3.OutlinedButton
+import java.time.ZoneId
+import java.time.Instant
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,34 +30,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.DirectionsBus
-import androidx.compose.material.icons.rounded.Handshake
-import androidx.compose.material.icons.rounded.MedicalServices
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Receipt
-import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material.icons.rounded.School
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.SouthWest
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,37 +70,38 @@ fun dayInSentence(date: LocalDate, today: LocalDate): String =
 
 fun walletName(wallet: Wallet) = if (wallet == Wallet.BANK) "Bank" else "Cash"
 
-val categories: List<Pair<String, ImageVector>> = listOf(
-    "Food" to Icons.Rounded.Restaurant,
-    "Travel" to Icons.Rounded.DirectionsBus,
-    "Shopping" to Icons.Rounded.ShoppingBag,
-    "Bills" to Icons.Rounded.Receipt,
-    "Study" to Icons.Rounded.School,
-    "Health" to Icons.Rounded.MedicalServices,
-    "Fun" to Icons.Rounded.SportsEsports,
-    "Other" to Icons.Rounded.MoreHoriz,
-)
+val categoryNames = listOf("Food", "Travel", "Shopping", "Bills", "Study", "Health", "Fun", "Other")
 
-private fun categoryIcon(name: String?) = categories.firstOrNull { it.first == name }?.second
+@Composable
+fun categoryIcon(name: String?): ImageVector? = when (name) {
+    "Food" -> Ic.Restaurant
+    "Travel" -> Ic.DirectionsBus
+    "Shopping" -> Ic.ShoppingBag
+    "Bills" -> Ic.Receipt
+    "Study" -> Ic.School
+    "Health" -> Ic.MedicalServices
+    "Fun" -> Ic.SportsEsports
+    "Other" -> Ic.MoreHoriz
+    else -> null
+}
 
+/** One thing on its own surface. */
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    padding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        val clickable = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-        Column(clickable.fillMaxWidth().padding(padding), content = content)
-    }
+    Column(
+        modifier.fillMaxWidth()
+            .group()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(14.dp),
+        content = content,
+    )
 }
 
-/** A prompt asking the user to do one thing. */
+/** A prompt asking the user to do one thing: tinted, with a line down its side. */
 @Composable
 fun Nudge(
     title: String,
@@ -119,17 +112,28 @@ fun Nudge(
     onDismiss: () -> Unit = {},
     onClick: () -> Unit,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    Row(
+        modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .group(MaterialTheme.colorScheme.tertiaryContainer)
+            .clickable(onClick = onClick),
     ) {
-        Column(Modifier.clickable(onClick = onClick).padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp)) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(pocket.warning))
+        Column(Modifier.weight(1f).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(body, style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.align(Alignment.End)) {
-                if (dismiss != null) TextButton(onDismiss) { Text(dismiss) }
-                TextButton(onClick) { Text(action, style = MaterialTheme.typography.titleSmall) }
+            Muted(body)
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text(
+                    action,
+                    Modifier.clickable(onClick = onClick).padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (dismiss != null) Text(
+                    dismiss,
+                    Modifier.clickable(onClick = onDismiss).padding(vertical = 6.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -159,33 +163,40 @@ fun Line(label: String, value: String, strong: Boolean = false) {
     }
 }
 
-@Composable
-fun IconBadge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.secondaryContainer, size: Int = 42) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size((size / 2).dp))
-    }
-}
-
 /** A row that leads somewhere else. */
 @Composable
 fun MenuRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 60.dp).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon, size = 36)
-        Spacer(Modifier.width(14.dp))
+        IconBadge(icon)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.titleSmall)
             if (subtitle != null) Muted(subtitle)
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ic.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.outline)
     }
 }
 
 @Composable
 fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(selected = selected, onClick = onClick, label = { Text(label) })
+    val shape = MaterialTheme.shapes.small
+    Box(
+        Modifier.padding(vertical = 4.dp)
+            .clip(shape)
+            .background(if (selected) pocket.selected else MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
+            .selectable(selected, role = Role.Checkbox, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
 }
 
 @Composable
@@ -217,8 +228,27 @@ fun NameField(value: String, onChange: (String) -> Unit, label: String, modifier
 
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(onClick, modifier.fillMaxWidth().height(54.dp), enabled = enabled, shape = MaterialTheme.shapes.medium) {
+    Button(
+        onClick,
+        modifier.fillMaxWidth().height(52.dp),
+        enabled = enabled,
+        shape = MaterialTheme.shapes.medium,
+        colors = ButtonDefaults.buttonColors(containerColor = pocket.brand, contentColor = pocket.onBrand),
+    ) {
         Text(text, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** The outlined button for anything that is not the main action. */
+@Composable
+fun SoftButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick,
+        modifier.fillMaxWidth().height(44.dp),
+        shape = MaterialTheme.shapes.medium,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
@@ -232,24 +262,62 @@ fun SubScreen(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-                navigationIcon = {
-                    if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-                },
-                actions = { actions() },
-            )
+            Box(Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 8.dp)) {
+                if (onBack != null) {
+                    ToolButton(Ic.ArrowBack, "Back", Modifier.align(Alignment.CenterStart), onBack)
+                }
+                Text(
+                    title,
+                    Modifier.align(Alignment.Center).padding(horizontal = 56.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Box(Modifier.align(Alignment.CenterEnd)) { actions() }
+            }
         },
     ) { padding -> content(Modifier.padding(padding).consumeWindowInsets(padding)) }
 }
 
-private fun txnIcon(txn: Txn): ImageVector = when (txn.type) {
-    TxnType.EXPENSE -> categoryIcon(txn.category) ?: Icons.Rounded.AccountBalanceWallet
-    TxnType.INCOME -> Icons.Rounded.SouthWest
-    TxnType.LEND, TxnType.REPAYMENT, TxnType.BORROW, TxnType.PAYBACK -> Icons.Rounded.Handshake
-    TxnType.TRANSFER -> Icons.Rounded.SwapHoriz
-    TxnType.OPENING, TxnType.ADJUSTMENT -> Icons.Rounded.Tune
+/** Each category has its own colour, the same everywhere it appears. */
+@Composable
+fun categoryColor(name: String?): Color {
+    val dark = pocket.dark
+    return when (name) {
+        "Food" -> if (dark) Color(0xFFF2A267) else Color(0xFFB4560F)
+        "Travel" -> if (dark) Color(0xFF7FB4F0) else Color(0xFF1F62AD)
+        "Shopping" -> if (dark) Color(0xFFEE8FC0) else Color(0xFFA83272)
+        "Bills" -> if (dark) Color(0xFFB4A0F2) else Color(0xFF5B43B0)
+        "Study" -> if (dark) Color(0xFF6CCFC9) else Color(0xFF0E7470)
+        "Health" -> if (dark) Color(0xFFF08C7E) else Color(0xFFB3382C)
+        "Fun" -> if (dark) Color(0xFFE0BC52) else Color(0xFF8A6A00)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 }
+
+@Composable
+private fun txnColor(txn: Txn): Color = when {
+    txn.needsReview -> pocket.warning
+    txn.type == TxnType.EXPENSE -> categoryColor(txn.category)
+    txn.type == TxnType.INCOME || txn.type == TxnType.REPAYMENT -> pocket.positive
+    txn.type == TxnType.LEND || txn.type == TxnType.BORROW || txn.type == TxnType.PAYBACK -> pocket.warning
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+@Composable
+private fun txnIcon(txn: Txn): ImageVector = when (txn.type) {
+    TxnType.EXPENSE -> categoryIcon(txn.category) ?: Ic.AccountBalanceWallet
+    TxnType.INCOME -> Ic.SouthWest
+    TxnType.LEND -> Ic.VolunteerActivism
+    TxnType.REPAYMENT -> Ic.Undo
+    TxnType.BORROW, TxnType.PAYBACK -> Ic.Handshake
+    TxnType.TRANSFER -> Ic.SwapHoriz
+    TxnType.OPENING, TxnType.ADJUSTMENT -> Ic.Tune
+}
+
+private val clock = DateTimeFormatter.ofPattern("h:mm a")
+
+fun timeLabel(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(clock)
 
 fun txnTitle(txn: Txn, state: AppState): String {
     val person = if (txn.personId != null) state.personName(txn.personId) else null
@@ -266,39 +334,43 @@ fun txnTitle(txn: Txn, state: AppState): String {
     }
 }
 
+/** Money in is positive, money out negative, and moves between wallets are neither. */
+fun signedAmount(txn: Txn): Long = when (txn.type) {
+    TxnType.EXPENSE, TxnType.LEND, TxnType.PAYBACK -> -txn.amount
+    TxnType.INCOME, TxnType.REPAYMENT, TxnType.BORROW -> txn.amount
+    else -> 0
+}
+
 @Composable
 fun TxnRow(txn: Txn, state: AppState, modifier: Modifier = Modifier, showDay: Boolean = true, onClick: () -> Unit) {
     val title = txnTitle(txn, state)
     val detail = listOfNotNull(
-        "Tap to confirm".takeIf { txn.needsReview },
+        "To confirm".takeIf { txn.needsReview },
         txn.category.takeIf { txn.type == TxnType.EXPENSE && it != title },
         walletName(txn.wallet).takeIf { txn.type != TxnType.TRANSFER },
         dayLabel(txn.date, state.today).takeIf { showDay },
+        timeLabel(txn.at),
     ).joinToString(" · ")
-    val signed = when (txn.type) {
-        TxnType.EXPENSE, TxnType.LEND, TxnType.PAYBACK -> "−" + Money.format(txn.amount)
-        TxnType.INCOME, TxnType.REPAYMENT, TxnType.BORROW -> "+" + Money.format(txn.amount)
-        else -> Money.format(txn.amount)
-    }
+    val signed = signedAmount(txn)
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 14.dp),
+        modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 60.dp).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(
-            txnIcon(txn),
-            if (txn.needsReview) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer,
-        )
+        IconBadge(txnIcon(txn), txnColor(txn))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Muted(detail)
         }
-        Spacer(Modifier.width(8.dp))
-        val incoming = txn.type == TxnType.INCOME || txn.type == TxnType.REPAYMENT || txn.type == TxnType.BORROW
+        Spacer(Modifier.width(12.dp))
         Text(
-            signed,
+            when {
+                signed > 0 -> "+" + Money.format(signed)
+                signed < 0 -> "−" + Money.format(-signed)
+                else -> Money.format(txn.amount)
+            },
             style = MaterialTheme.typography.titleMedium,
-            color = if (incoming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            color = if (signed > 0) pocket.positive else MaterialTheme.colorScheme.onSurface,
         )
     }
 }
@@ -308,10 +380,15 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
     Column(
         modifier.fillMaxWidth().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        IconBadge(icon, size = 64)
+        Icon(icon, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, style = MaterialTheme.typography.titleMedium)
-        Muted(body)
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }

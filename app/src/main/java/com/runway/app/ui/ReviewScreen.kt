@@ -10,11 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.runway.app.data.AppState
 import com.runway.app.data.Txn
@@ -63,7 +59,7 @@ fun ReviewScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    EmptyState(Icons.Rounded.CheckCircle, "All caught up", "Nothing left to confirm.")
+                    EmptyState(Ic.CheckCircle, "All caught up", "Nothing left to confirm.")
                     PrimaryButton("Done", onClick = onBack)
                 }
             } else {
@@ -88,20 +84,17 @@ private fun ReviewCard(
     val at = Instant.ofEpochMilli(txn.at).atZone(ZoneId.systemDefault()).format(time)
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Panel {
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Muted(if (spent) "You paid" else "You received")
-                Text(Money.format(txn.amount), style = MaterialTheme.typography.displayLarge)
-                Text(
-                    txn.merchantName ?: if (spent) "Unknown payee" else "Unknown sender",
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                )
-                Muted("${dayLabel(txn.date, state.today)} at $at")
-            }
+        Headline {
+            Eyebrow(if (spent) "You paid" else "You received")
+            Text(Money.format(txn.amount), style = MaterialTheme.typography.displayLarge)
+            Text(
+                txn.merchantName ?: if (spent) "Unknown payee" else "Unknown sender",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Fact("${dayLabel(txn.date, state.today)} at $at", modifier = Modifier.padding(top = 10.dp))
         }
 
         if (spent) {
@@ -115,7 +108,7 @@ private fun ReviewCard(
             }
             SectionTitle("What was it for? One tap saves it")
             CategoryGrid(null) { onSave(txn.copy(category = it, commitmentId = essential.takeIf { id -> id > 0 })) }
-            FilledTonalButton({ go("add?txnId=${txn.id}") }, Modifier.fillMaxWidth()) { Text("It was lending, or something else") }
+            SoftButton("It was lending, or something else") { go("add?txnId=${txn.id}") }
         } else {
             val arrived = state.config?.let { state.isMonthlyMoney(txn, it) } == true
             state.repaymentCandidates(txn).forEach { person ->
@@ -129,8 +122,8 @@ private fun ReviewCard(
                     go("setup?mode=PAYDAY")
                 }
             }
-            FilledTonalButton({ onSave(txn.copy(category = "Income")) }, Modifier.fillMaxWidth()) { Text("It's new money") }
-            FilledTonalButton({ go("add?txnId=${txn.id}") }, Modifier.fillMaxWidth()) { Text("Something else") }
+            SoftButton("It's new money") { onSave(txn.copy(category = "Income")) }
+            SoftButton("Something else") { go("add?txnId=${txn.id}") }
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

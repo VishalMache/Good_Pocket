@@ -1,5 +1,9 @@
 package com.runway.app.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,16 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.Savings
-import androidx.compose.material.icons.rounded.Storefront
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -58,7 +52,7 @@ fun CheckInScreen(state: AppState, onSave: (bank: Long, cash: Long) -> Unit, onB
 
     SubScreen("Money check", onBack) { modifier ->
         Column(
-            modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("What do you really have right now?", style = MaterialTheme.typography.headlineSmall)
@@ -98,15 +92,22 @@ fun SettingsScreen(
     val saved = state.snapshot?.saved ?: 0
     val flush = PaddingValues(0.dp)
 
+    val context = LocalContext.current
     SubScreen("Settings", onBack) { modifier ->
         Column(
-            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            SectionTitle("Tracking")
-            Panel(padding = flush) {
+            Section("Appearance") {
+                Segmented(ThemeMode.entries.toList(), Appearance.mode, { it.label }, Modifier.padding(vertical = 8.dp)) {
+                    Appearance.set(context, it)
+                }
+                Muted("Auto follows your phone.", Modifier.padding(bottom = 6.dp))
+            }
+
+            Section("Tracking") {
                 MenuRow(
-                    Icons.Rounded.Bolt,
+                    Ic.Bolt,
                     "Automatic tracking",
                     when {
                         !access.trackingSupported -> "Not in this version"
@@ -114,41 +115,53 @@ fun SettingsScreen(
                         else -> "Off. Tap to set up"
                     },
                 ) { go("tracking") }
-                MenuRow(Icons.Rounded.Apps, "Apps Tuckday reads", "Add your bank's app") { go("sources") }
-                MenuRow(Icons.Rounded.Storefront, "Remembered payees", "Shops filed without asking") { go("payees") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.Apps, "Apps Tuckday reads", "Add your bank's app") { go("sources") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.Storefront, "Remembered payees", "Shops filed without asking") { go("payees") }
                 if (unreadCount > 0) {
-                    MenuRow(Icons.Rounded.AccountBalance, "Messages not understood", "$unreadCount kept on this phone") { go("unread") }
+                    InsetDivider(48.dp)
+                    MenuRow(Ic.AccountBalance, "Messages not understood", "$unreadCount kept on this phone") { go("unread") }
                 }
             }
 
-            SectionTitle("Your money")
-            Panel(padding = flush) {
-                MenuRow(Icons.Rounded.BarChart, "Your week", "Where the money went") { go("week") }
-                MenuRow(Icons.Rounded.Tune, "Essentials, reserve and goal") { go("setup?mode=EDIT") }
-                MenuRow(Icons.Rounded.CalendarMonth, "Start a new cycle", "When your money arrives") { go("setup?mode=PAYDAY") }
+            Section("Your money") {
+                MenuRow(Ic.BarChart, "Your week", "Where the money went") { go("week") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.Tune, "Your plan", "Essentials, reserve and goal") { go("setup?mode=EDIT") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.CalendarMonth, "Start a new cycle", "When your money arrives") { go("setup?mode=PAYDAY") }
                 if (saved > 0) {
-                    MenuRow(Icons.Rounded.Savings, "Spend the saved ${Money.format(saved)}", "Also switches saving off", onReleaseSavings)
+                    InsetDivider(48.dp)
+                    MenuRow(
+                        Ic.Savings, "Spend the saved ${Money.format(saved)}", "Also switches saving off",
+                        onReleaseSavings,
+                    )
                 }
+                InsetDivider(48.dp)
                 MenuRow(
-                    Icons.Rounded.Payments,
-                    "Your UPI ID",
+                    Ic.Payments,
+                    "Your name and UPI ID",
                     config.myUpiId.ifBlank { "Needed for reminders" },
                 ) { editIdentity = true }
             }
 
             if (access.notifications) {
-                SectionTitle("Notifications")
                 Panel {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Keep today's number in the notification bar", Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        IconBadge(Ic.Notifications)
+                        Column(Modifier.weight(1f)) {
+                            Text("Pinned notification", style = MaterialTheme.typography.titleSmall)
+                            Muted("Keep today's number in the notification bar")
+                        }
                         Switch(config.pinnedNotification, onPinned)
                     }
                 }
             }
 
             Muted(
-                "Version 0.5.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
-                Modifier.padding(vertical = 12.dp),
+                "Version 0.8.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
+                Modifier.padding(vertical = 8.dp),
             )
         }
     }
@@ -174,7 +187,7 @@ fun SourcesScreen(sources: Sources, added: Set<String>, onBack: () -> Unit) {
         val list = apps.orEmpty()
             .filter { PaymentParser.kindOf(it.packageName) == null && it.label.contains(query, ignoreCase = true) }
             .sortedByDescending { it.packageName in added }
-        LazyColumn(modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp)) {
+        LazyColumn(modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(horizontal = Margin, vertical = 16.dp)) {
             item(key = "intro") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Muted("GPay, PhonePe, Paytm, BHIM and your SMS app are always read. Switch on your bank's app if it sends payment alerts. Choose only money apps.")
@@ -183,9 +196,11 @@ fun SourcesScreen(sources: Sources, added: Set<String>, onBack: () -> Unit) {
             }
             if (apps == null) item(key = "loading") { Muted("Loading…", Modifier.padding(16.dp)) }
             items(list, key = { it.packageName }) { app ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).animateItem(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(app.label, Modifier.weight(1f))
-                    Switch(app.packageName in added, { sources.set(app.packageName, it) })
+                Panel(Modifier.padding(top = 8.dp).animateItem()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(app.label, Modifier.weight(1f))
+                        Switch(app.packageName in added, { sources.set(app.packageName, it) })
+                    }
                 }
             }
         }
@@ -197,12 +212,12 @@ fun PayeesScreen(rules: List<MerchantRule>, onForget: (String) -> Unit, onBack: 
     SubScreen("Remembered payees", onBack) { modifier ->
         LazyColumn(
             modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = Margin, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "intro") { Muted("Payments to these are filed without asking. Forget one to be asked again.") }
             if (rules.isEmpty()) item(key = "empty") {
-                EmptyState(Icons.Rounded.Storefront, "Nobody yet", "Confirm a captured payment and the payee is remembered.")
+                EmptyState(Ic.Storefront, "Nobody yet", "Confirm a captured payment and the payee is remembered.")
             }
             items(rules, key = { it.key }) { rule ->
                 Panel(Modifier.animateItem()) {
@@ -228,7 +243,7 @@ fun UnreadScreen(unread: List<CaptureRecord>, onClear: () -> Unit, onBack: () ->
     ) { modifier ->
         LazyColumn(
             modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = Margin, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "intro") {

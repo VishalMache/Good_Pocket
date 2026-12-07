@@ -2,6 +2,13 @@ package com.runway.app
 
 import android.content.Intent
 import android.os.Bundle
+import com.runway.app.ui.isDarkTheme
+import com.runway.app.ui.Appearance
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.SideEffect
+import androidx.compose.material3.MaterialTheme
+import android.graphics.drawable.ColorDrawable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,9 +25,20 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Appearance.load(this)
         if (savedInstanceState == null) requestedRoute = intent.getStringExtra(EXTRA_ROUTE)
         setContent {
             RunwayTheme {
+                // Status bar icons and the window behind follow the app's theme, not only the phone's.
+                val dark = isDarkTheme()
+                val background = MaterialTheme.colorScheme.background.toArgb()
+                SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !dark
+                        isAppearanceLightNavigationBars = !dark
+                    }
+                    window.setBackgroundDrawable(ColorDrawable(background))
+                }
                 AppRoot(application as RunwayApp, requestedRoute) { requestedRoute = null }
             }
         }

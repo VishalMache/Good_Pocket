@@ -1,10 +1,12 @@
 package com.runway.app.ui
 
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import com.runway.core.Lending
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,20 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -80,29 +74,37 @@ fun FriendsScreen(state: AppState, go: (String) -> Unit, modifier: Modifier = Mo
 
     LazyColumn(
         modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = Margin, end = Margin, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "header") {
+            TabHeader("People", "Money lent and borrowed") {
+                ToolButton(Ic.Settings, "Settings") { go("settings") }
+            }
+        }
         item(key = "total") {
-            Panel {
-                Muted("Friends owe you")
-                Text(Money.format(animatedAmount(state.owed.values.sum())), style = MaterialTheme.typography.displaySmall)
-                Muted("Not counted as spendable until it comes back.")
-                if (state.debts.isNotEmpty()) {
-                    HorizontalDivider(Modifier.padding(vertical = 10.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                    Muted("You owe")
-                    Text(Money.format(animatedAmount(state.debts.values.sum())), style = MaterialTheme.typography.headlineMedium)
-                    Muted("Kept aside from your daily limit once it falls due before your next payday.")
+            // Lead with what you owe when nobody owes you, so the big number is never a pointless zero.
+            val debtOnly = state.owed.isEmpty() && state.debts.isNotEmpty()
+            Headline {
+                Eyebrow(if (debtOnly) "You owe" else "Friends owe you")
+                Text(
+                    Money.format(animatedAmount(if (debtOnly) state.debts.values.sum() else state.owed.values.sum())),
+                    style = MaterialTheme.typography.displayLarge,
+                )
+                Text(
+                    if (debtOnly) "Kept aside once it's due before your next payday."
+                    else "Not counted as spendable until it comes back.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!debtOnly && state.debts.isNotEmpty()) {
+                    Fact("You also owe ${Money.format(state.debts.values.sum())}", modifier = Modifier.padding(top = 8.dp))
                 }
             }
         }
-        item(key = "borrowed") {
-            OutlinedButton({ go("add?type=BORROW") }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-                Text("I borrowed money")
-            }
-        }
+        item(key = "borrowed") { SoftButton("I borrowed money") { go("add?type=BORROW") } }
         if (state.people.isEmpty()) item(key = "empty") {
-            EmptyState(Icons.Rounded.Group, "Nothing lent or borrowed", "Tap Lend money and it shows up here until it's repaid.")
+            EmptyState(Ic.Group, "Nothing lent or borrowed", "Tap Lend money and it shows up here until it's repaid.")
         }
         if (owing.isNotEmpty()) item(key = "owing-title") { SectionTitle("Waiting for") }
         items(owing, key = { "owed-${it.id}" }) { PersonRow(state, it, false, Modifier.animateItem()) { go("friend/${it.id}") } }
@@ -116,9 +118,9 @@ fun FriendsScreen(state: AppState, go: (String) -> Unit, modifier: Modifier = Mo
 @Composable
 private fun PersonRow(state: AppState, person: Person, debt: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val (text, late) = dueText(state, person.id, debt)
-    Panel(modifier, onClick = onClick, padding = PaddingValues(14.dp)) {
+    Panel(modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Initial(person.name)
+            Avatar(person.name)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(person.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -129,17 +131,11 @@ private fun PersonRow(state: AppState, person: Person, debt: Boolean, modifier: 
                 )
             }
             val amount = if (debt) state.debts[person.id] else state.owed[person.id]
-            amount?.let { Text(Money.format(it), style = MaterialTheme.typography.titleLarge) }
+            amount?.let {
+                Text(Money.format(it), style = MaterialTheme.typography.titleLarge, color = if (debt) pocket.negative else MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
-}
-
-@Composable
-private fun Initial(name: String) {
-    Box(
-        Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center,
-    ) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium) }
 }
 
 @Composable
@@ -165,71 +161,79 @@ fun FriendScreen(
     SubScreen(
         person.name,
         onBack,
-        actions = { IconButton({ renaming = true }) { Icon(Icons.Rounded.Edit, "Rename") } },
+        actions = { ToolButton(Ic.Edit, "Rename") { renaming = true } },
     ) { modifier ->
         LazyColumn(
             modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = Margin, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             if (owed != null || owing == null) item(key = "balance") {
-                Panel {
-                    Muted(if (owed == null) "All settled" else "Owes you")
+                Headline(warning = owed != null && late) {
+                    Eyebrow(if (owed == null) "All settled" else "${person.name} owes you")
                     Text(Money.format(animatedAmount(owed ?: 0)), style = MaterialTheme.typography.displayLarge)
-                    if (owed != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                due,
-                                Modifier.weight(1f),
-                                color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton({ picking = TxnType.LEND }) { Text("Change date") }
+                    if (owed != null) Fact(due, Ic.CalendarMonth, Modifier.padding(top = 8.dp))
+                }
+            }
+            if (owing != null) item(key = "debt") {
+                Headline(warning = debtLate) {
+                    Eyebrow("You owe ${person.name}")
+                    Text(Money.format(animatedAmount(owing)), style = MaterialTheme.typography.displayLarge)
+                    Fact(debtDue, Ic.CalendarMonth, Modifier.padding(top = 8.dp))
+                }
+            }
+            if (owed != null) item(key = "settle") {
+                Tiles {
+                    ActionTile(Ic.Undo, "Got money back", it) { go("add?type=REPAYMENT&personId=$personId") }
+                    ActionTile(Ic.NotificationsActive, "Send reminder", it) {
+                        if (state.config?.myUpiId.isNullOrBlank()) identity = true else remind = true
+                    }
+                    ActionTile(Ic.VolunteerActivism, "Lend more", it) { go("add?type=LEND&personId=$personId") }
+                    ActionTile(Ic.CalendarMonth, "Change date", it) { picking = TxnType.LEND }
+                }
+            }
+            if (owing != null) item(key = "payback") {
+                Tiles {
+                    ActionTile(Ic.Redo, "I paid back", it) { go("add?type=PAYBACK&personId=$personId") }
+                    ActionTile(Ic.Handshake, "Borrow more", it) { go("add?type=BORROW&personId=$personId") }
+                    ActionTile(Ic.CalendarMonth, "Change date", it) { picking = TxnType.BORROW }
+                }
+            }
+            if (owed == null && owing == null) item(key = "lend") {
+                Tiles {
+                    ActionTile(Ic.VolunteerActivism, "Lend money", it) { go("add?type=LEND&personId=$personId") }
+                    ActionTile(Ic.Handshake, "Borrow money", it) { go("add?type=BORROW&personId=$personId") }
+                }
+            }
+            Lending.history(state.txns.map { it.toEntry() }, personId)?.let { habit ->
+                item(key = "habit") {
+                    Panel {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            IconBadge(Ic.WorkspacePremium)
+                            Column {
+                                Text(
+                                    when (habit.averageDays) {
+                                        0 -> "Usually pays back the same day"
+                                        1 -> "Usually pays back in about a day"
+                                        else -> "Usually pays back in about ${habit.averageDays} days"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Muted(if (habit.loans == 1) "Based on their last repaid loan." else "Based on their last ${habit.loans} repaid loans.")
+                            }
                         }
                     }
                 }
             }
-            if (owing != null) item(key = "debt") {
-                Panel {
-                    Muted("You owe")
-                    Text(Money.format(animatedAmount(owing)), style = MaterialTheme.typography.displayLarge)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            debtDue,
-                            Modifier.weight(1f),
-                            color = if (debtLate) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton({ picking = TxnType.BORROW }) { Text("Change date") }
+            val history = state.txns.filter { it.personId == personId }
+            item(key = "history") {
+                Section("History") {
+                    history.forEachIndexed { index, txn ->
+                        if (index > 0) InsetDivider(48.dp)
+                        TxnRow(txn, state) { go("add?txnId=${txn.id}") }
                     }
+                    if (history.isEmpty()) Muted("Nothing yet.", Modifier.padding(vertical = 12.dp))
                 }
-            }
-            if (owed != null) item(key = "settle") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton("Got money back") { go("add?type=REPAYMENT&personId=$personId") }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            { if (state.config?.myUpiId.isNullOrBlank()) identity = true else remind = true },
-                            Modifier.weight(1f),
-                        ) { Text("Send reminder") }
-                        FilledTonalButton({ go("add?type=LEND&personId=$personId") }, Modifier.weight(1f)) { Text("Lend more") }
-                    }
-                }
-            }
-            if (owing != null) item(key = "payback") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (owed == null) PrimaryButton("I paid back") { go("add?type=PAYBACK&personId=$personId") }
-                    else FilledTonalButton({ go("add?type=PAYBACK&personId=$personId") }, Modifier.fillMaxWidth()) { Text("I paid back") }
-                    FilledTonalButton({ go("add?type=BORROW&personId=$personId") }, Modifier.fillMaxWidth()) { Text("Borrow more") }
-                }
-            }
-            if (owed == null && owing == null) item(key = "lend") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton("Lend money") { go("add?type=LEND&personId=$personId") }
-                    FilledTonalButton({ go("add?type=BORROW&personId=$personId") }, Modifier.fillMaxWidth()) { Text("Borrow money") }
-                }
-            }
-            item(key = "history-title") { SectionTitle("History") }
-            items(state.txns.filter { it.personId == personId }, key = { it.id }) { txn ->
-                Panel(padding = PaddingValues(0.dp)) { TxnRow(txn, state) { go("add?txnId=${txn.id}") } }
             }
         }
     }
@@ -274,6 +278,12 @@ fun FriendScreen(
     }
 }
 
+/** Equal-height action tiles in one row. */
+@Composable
+private fun Tiles(content: @Composable RowScope.(Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth().group().padding(4.dp).height(IntrinsicSize.Max)) { content(Modifier.weight(1f).fillMaxHeight()) }
+}
+
 @Composable
 private fun ReminderSheet(
     friend: String,
@@ -298,14 +308,8 @@ private fun ReminderSheet(
                 Modifier.heightIn(max = 320.dp).clip(MaterialTheme.shapes.large),
             )
             Muted("Sent as a picture with a message. Your friend can scan it or use your UPI ID.")
-            Button(
-                { Reminder.send(context, friend, amount, upiId, card, whatsApp = true); onDismiss() },
-                Modifier.fillMaxWidth(),
-            ) { Text("Send on WhatsApp") }
-            FilledTonalButton(
-                { Reminder.send(context, friend, amount, upiId, card, whatsApp = false); onDismiss() },
-                Modifier.fillMaxWidth(),
-            ) { Text("Share another way") }
+            PrimaryButton("Send on WhatsApp") { Reminder.send(context, friend, amount, upiId, card, whatsApp = true); onDismiss() }
+            SoftButton("Share another way") { Reminder.send(context, friend, amount, upiId, card, whatsApp = false); onDismiss() }
             TextButton(onEditDetails, Modifier.padding(bottom = 8.dp)) { Text("Change my UPI ID") }
         }
     }

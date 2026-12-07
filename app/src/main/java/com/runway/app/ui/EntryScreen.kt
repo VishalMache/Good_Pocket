@@ -1,14 +1,13 @@
 package com.runway.app.ui
 
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +22,11 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.runway.app.data.AppState
 import com.runway.app.data.Txn
@@ -97,7 +94,7 @@ fun EntryScreen(
         )
     }
     var wallet by rememberSaveable { mutableStateOf(existing?.wallet ?: Wallet.BANK) }
-    var category by rememberSaveable { mutableStateOf(existing?.category?.takeIf { name -> categories.any { it.first == name } } ?: startCategory) }
+    var category by rememberSaveable { mutableStateOf(existing?.category?.takeIf { it in categoryNames } ?: startCategory) }
     var essential by rememberSaveable { mutableLongStateOf(existing?.commitmentId ?: startEssential) }
     var person by rememberSaveable { mutableLongStateOf(existing?.personId ?: startPerson ?: 0L) }
     var newName by rememberSaveable { mutableStateOf("") }
@@ -140,58 +137,67 @@ fun EntryScreen(
     }
 
     val title = when {
-        existing == null -> "Add"
+        existing == null -> "Add entry"
         existing.needsReview -> "What was this?"
-        else -> "Edit"
+        else -> "Edit entry"
     }
     SubScreen(
         title,
         onBack,
         actions = {
-            if (existing != null) IconButton({ confirmDelete = true }) { Icon(Icons.Rounded.DeleteOutline, "Delete") }
+            if (existing != null) ToolButton(Ic.DeleteOutline, "Delete") { confirmDelete = true }
         },
     ) { modifier ->
+        val showPad = keypad && !fixed && !WindowInsets.isImeVisible
         Column(modifier.fillMaxSize().imePadding()) {
-            if (!fixed) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    entryTypes.forEach { (value, label) ->
-                        Chip(label, type == value) {
-                            type = value
-                            if (value !in withPerson) person = 0
-                        }
-                    }
-                }
-            }
-
-            Text(
-                "₹" + amountText.ifEmpty { "0" },
-                Modifier.fillMaxWidth()
-                    .clickable(enabled = !fixed) { focus.clearFocus(); keypad = !keypad }
-                    .padding(vertical = 8.dp),
-                style = MaterialTheme.typography.displayLarge,
-                color = if (amountText.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            if (!fixed) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                    Wallet.entries.forEach {
-                        val label = when {
-                            type != TxnType.TRANSFER -> walletName(it)
-                            it == Wallet.BANK -> "Bank → Cash"
-                            else -> "Cash → Bank"
-                        }
-                        Chip(label, wallet == it) { wallet = it }
-                    }
-                }
-            }
-
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).animateContentSize(),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Margin),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Column(Modifier.fillMaxWidth().group().padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "₹" + amountText.ifEmpty { "0" },
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = !fixed) { focus.clearFocus(); keypad = !keypad }
+                            .padding(vertical = 16.dp),
+                        style = MaterialTheme.typography.displayLarge,
+                        color = if (amountText.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                    AnimatedVisibility(
+                        visible = showPad,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) { Keypad(amountText) { amountText = it } }
+                    if (!fixed && !showPad) Muted("Tap the amount to change it")
+                }
+                if (!fixed) {
+                    SectionTitle("Type")
+                    entryTypes.chunked(4).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { (value, label) ->
+                                ChoiceTile(typeIcon(value), label, type == value, Modifier.weight(1f)) {
+                                    type = value
+                                    if (value !in withPerson) person = 0
+                                }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    SectionTitle(if (type == TxnType.TRANSFER) "Direction" else "Source")
+                    Segmented(
+                        Wallet.entries.toList(), wallet,
+                        label = {
+                            when {
+                                type != TxnType.TRANSFER -> walletName(it)
+                                it == Wallet.BANK -> "Bank → Cash"
+                                else -> "Cash → Bank"
+                            }
+                        },
+                    ) { wallet = it }
+                }
+
                 if (type == TxnType.LEND && existing == null && amount > 0) {
                     // A typed name that matches someone already listed gets the same history.
                     val friend = person.takeIf { it > 0 }
@@ -293,18 +299,13 @@ fun EntryScreen(
                     else -> {}
                 }
 
-                if (!fixed) NameField(note, { note = it }, "Note (optional)", Modifier.padding(bottom = 8.dp))
+                if (!fixed) NameField(note, { note = it }, "Note (optional)", Modifier.padding(bottom = 12.dp))
             }
 
             if (!fixed) {
-                AnimatedVisibility(
-                    visible = keypad && !WindowInsets.isImeVisible,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) { Keypad(amountText) { amountText = it } }
                 PrimaryButton(
-                    if (existing?.needsReview == true) "Confirm" else "Save",
-                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    if (existing?.needsReview == true) "Confirm" else "Save entry",
+                    Modifier.padding(horizontal = Margin, vertical = 12.dp),
                     enabled = amount > 0 && personOk,
                     onClick = ::save,
                 )
@@ -329,29 +330,26 @@ fun EntryScreen(
 
 @Composable
 fun CategoryGrid(selected: String?, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
-    Column(modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        categories.chunked(4).forEach { row ->
+    Column(modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        categoryNames.chunked(4).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (name, icon) ->
-                    val chosen = name == selected
-                    Column(
-                        Modifier.weight(1f).clip(MaterialTheme.shapes.medium)
-                            .background(
-                                if (chosen) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceContainerLow,
-                            )
-                            .clickable { onSelect(name) }
-                            .padding(vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(icon, null, tint = if (chosen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary)
-                        Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
+                row.forEach { name ->
+                    ChoiceTile(categoryIcon(name)!!, name, name == selected, Modifier.weight(1f), categoryColor(name)) { onSelect(name) }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun typeIcon(type: TxnType): ImageVector = when (type) {
+    TxnType.EXPENSE -> Ic.ShoppingCart
+    TxnType.INCOME -> Ic.ArrowDownward
+    TxnType.LEND -> Ic.VolunteerActivism
+    TxnType.REPAYMENT -> Ic.Undo
+    TxnType.BORROW -> Ic.Handshake
+    TxnType.PAYBACK -> Ic.Redo
+    else -> Ic.SwapHoriz
 }
 
 /** Shows what lending this amount does to the daily limit, and how this person has repaid before. */
@@ -414,16 +412,16 @@ private fun Keypad(value: String, onChange: (String) -> Unit) {
         }
         onChange(next)
     }
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column {
         listOf("123", "456", "789", ".0⌫").forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { char ->
                     val key = char.toString()
                     Box(
-                        Modifier.weight(1f).height(48.dp).clip(MaterialTheme.shapes.medium).clickable { press(key) },
+                        Modifier.weight(1f).height(52.dp).clip(MaterialTheme.shapes.medium).clickable { press(key) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (key == "⌫") Icon(Icons.AutoMirrored.Rounded.Backspace, "Delete digit")
+                        if (key == "⌫") Icon(Ic.Backspace, "Delete digit")
                         else Text(key, style = MaterialTheme.typography.headlineSmall)
                     }
                 }

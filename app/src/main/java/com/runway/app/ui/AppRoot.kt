@@ -14,26 +14,14 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Savings
-import androidx.compose.material.icons.rounded.Settings as SettingsGear
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -71,11 +59,11 @@ import com.runway.core.TxnType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    HOME("home", "Home", Icons.Rounded.Home),
-    ACTIVITY("activity", "Activity", Icons.Rounded.ReceiptLong),
-    FRIENDS("friends", "Friends", Icons.Rounded.Group),
-    GOALS("goals", "Goals", Icons.Rounded.Savings),
+private enum class Tab(val route: String, val label: String) {
+    HOME("home", "Home"),
+    ACTIVITY("activity", "Activity"),
+    FRIENDS("friends", "People"),
+    GOALS("goals", "Goals"),
 }
 
 private const val MAIN = "main"
@@ -408,26 +396,14 @@ private fun MainTabs(
     BackHandler(enabled = tab != Tab.HOME) { onTab(Tab.HOME) }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(if (tab == Tab.HOME) "Tuckday" else tab.label, style = MaterialTheme.typography.titleLarge) },
-                actions = {
-                    IconButton({ go("settings") }) { Icon(Icons.Rounded.SettingsGear, "Settings") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Tab.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { onTab(item) },
-                        icon = { Icon(item.icon, null) },
-                        label = { Text(item.label) },
-                    )
-                }
-            }
+            val items = listOf(
+                NavItem("Home", Ic.TabHome, Ic.TabHomeOn),
+                NavItem("Activity", Ic.TabActivity, Ic.TabActivityOn),
+                NavItem("People", Ic.TabPeople, Ic.TabPeopleOn),
+                NavItem("Goals", Ic.TabGoals, Ic.TabGoalsOn),
+            )
+            TabBar(items, tab.ordinal) { onTab(Tab.entries[it]) }
         },
         floatingActionButton = {
             // Home and Goals have their own buttons, so this one would only cover them.
@@ -435,8 +411,11 @@ private fun MainTabs(
                 val lending = tab == Tab.FRIENDS
                 ExtendedFloatingActionButton(
                     text = { Text(if (lending) "Lend money" else "Add") },
-                    icon = { Icon(Icons.Rounded.Add, if (lending) "Lend money" else "Add") },
+                    icon = { Icon(Ic.Add, if (lending) "Lend money" else "Add") },
                     onClick = { go(if (lending) "add?type=LEND" else "add?type=EXPENSE") },
+                    containerColor = pocket.brand,
+                    contentColor = pocket.onBrand,
+                    shape = MaterialTheme.shapes.medium,
                 )
             }
         },

@@ -1,5 +1,8 @@
 package com.runway.app.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -21,7 +24,6 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -93,7 +94,7 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Tuckday needs the camera to read payment QR codes. Pictures are never saved.", textAlign = TextAlign.Center)
+                EmptyState(Ic.QrCodeScanner, "Camera needed", "Tuckday needs the camera to read payment QR codes. Pictures are never saved.")
                 PrimaryButton("Allow camera") { ask.launch(Manifest.permission.CAMERA) }
                 TextButton({
                     context.startActivity(
@@ -114,7 +115,16 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
                         }
                     }
                 }
-                Box(Modifier.align(Alignment.Center).size(240.dp).border(3.dp, Color.White, MaterialTheme.shapes.large))
+                // Four corners frame the code without covering it.
+                Canvas(Modifier.align(Alignment.Center).size(250.dp)) {
+                    val arm = 44.dp.toPx()
+                    val line = 5.dp.toPx()
+                    listOf(0f to 0f, size.width to 0f, 0f to size.height, size.width to size.height).forEach { (x, y) ->
+                        val corner = Offset(x, y)
+                        drawLine(Color.White, corner, Offset(if (x == 0f) arm else x - arm, y), line, StrokeCap.Round)
+                        drawLine(Color.White, corner, Offset(x, if (y == 0f) arm else y - arm), line, StrokeCap.Round)
+                    }
+                }
                 Panel(Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
                     Text(problem ?: "Point at the shop's QR code")
                 }
@@ -220,19 +230,20 @@ fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: 
     SubScreen("Before you pay", onBack) { modifier ->
         Column(modifier.fillMaxSize().imePadding()) {
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Panel {
-                    Muted("Paying")
-                    Text(link.displayName, style = MaterialTheme.typography.titleLarge)
-                    if (link.name.isNotBlank()) Muted(link.payee)
+                Headline {
+                    Eyebrow("Paying")
+                    Text(link.displayName, style = MaterialTheme.typography.headlineSmall)
+                    if (link.name.isNotBlank()) {
+                        Text(link.payee, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                    link.amount?.let {
+                        Text(Money.format(it), style = MaterialTheme.typography.displayLarge)
+                    }
                 }
-                if (link.amount == null) {
-                    AmountField(amountText, { amountText = it }, "Amount")
-                } else {
-                    Text(Money.format(link.amount!!), style = MaterialTheme.typography.displayLarge)
-                }
+                if (link.amount == null) AmountField(amountText, { amountText = it }, "Amount")
                 if (amount > 0) {
                     val after = Ledger.snapshot(
                         state.txns.map { it.toEntry() } +
@@ -268,7 +279,7 @@ fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: 
                     Toast.makeText(context, "UPI ID copied", Toast.LENGTH_SHORT).show()
                 }) { Text("Payment refused? Copy the UPI ID and pay in your app") }
             }
-            PrimaryButton("Pay with UPI app", Modifier.padding(16.dp), enabled = amount > 0) {
+            PrimaryButton("Pay with UPI app", Modifier.padding(horizontal = Margin, vertical = 12.dp), enabled = amount > 0) {
                 remember()
                 if (open(context, link.payUri(amount))) onHandedOver() else PendingPay.clear(context)
             }

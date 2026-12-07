@@ -15,12 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -73,17 +67,30 @@ fun TrackingScreen(
     val context = LocalContext.current
     SubScreen("Automatic tracking", onBack) { modifier ->
         Column(
-            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "Tuckday reads payment and bank messages as they arrive. It has no internet access, so nothing can leave your phone.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            val steps = listOfNotNull(
+                access.tracking.takeIf { access.trackingSupported },
+                access.notifications, access.unrestrictedBattery, access.widget,
             )
+            val done = steps.count { it }
+            Headline {
+                Eyebrow(if (done == steps.size) "All set" else "Setup")
+                Text("$done of ${steps.size} done", style = MaterialTheme.typography.displaySmall)
+                Bar(
+                    done.toLong(), steps.size.toLong(), Modifier.padding(vertical = 10.dp),
+                )
+                Text(
+                    "Tuckday reads payment and bank messages as they arrive. It has no internet access, so nothing can leave your phone.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             if (!access.trackingSupported) {
                 Panel { Text("This copy of Tuckday was built without automatic tracking. Install the full version to use it.") }
             } else {
-                Step(Icons.Rounded.NotificationsActive, "Read payment messages", access.tracking) {
+                Step(Ic.NotificationsActive, "Read payment messages", access.tracking) {
                     Muted("Find Tuckday in the list and allow it.")
                     Button({ context.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Open the list") }
                     if (!access.tracking) {
@@ -92,15 +99,15 @@ fun TrackingScreen(
                     }
                 }
             }
-            Step(Icons.Rounded.Notifications, "Show notifications", access.notifications) {
+            Step(Ic.Notifications, "Show notifications", access.notifications) {
                 Muted("Needed to tell you what's left after each payment.")
                 Button(askNotifications) { Text("Allow") }
             }
-            Step(Icons.Rounded.BatteryChargingFull, "Keep running in the background", access.unrestrictedBattery) {
+            Step(Ic.BatteryChargingFull, "Keep running in the background", access.unrestrictedBattery) {
                 Muted("Some phones stop apps to save battery, and payments get missed. In App info, open Battery usage and allow background activity. Turn on Auto launch if you see it.")
                 OutlinedButton({ context.appInfo() }) { Text("Open App info") }
             }
-            Step(Icons.Rounded.Widgets, "Today's number on your home screen", access.widget) {
+            Step(Ic.Widgets, "Today's number on your home screen", access.widget) {
                 Muted("See it without opening the app.")
                 OutlinedButton({
                     val manager = AppWidgetManager.getInstance(context)
@@ -111,8 +118,8 @@ fun TrackingScreen(
                 }) { Text("Add widget") }
                 Muted("Nothing happened? Long-press your home screen → Widgets → Tuckday.")
             }
-            Panel(padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                MenuRow(Icons.Rounded.NotificationsActive, "Apps Tuckday reads", "Add your bank's app") { go("sources") }
+            Panel {
+                MenuRow(Ic.NotificationsActive, "Apps Tuckday reads", "Add your bank's app") { go("sources") }
             }
         }
     }
@@ -122,11 +129,7 @@ fun TrackingScreen(
 private fun Step(icon: ImageVector, title: String, done: Boolean, content: @Composable () -> Unit) {
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconBadge(
-                if (done) Icons.Rounded.Check else icon,
-                if (done) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
-                size = 38,
-            )
+            IconBadge(if (done) Ic.Check else icon, if (done) pocket.positive else pocket.warning)
             Column {
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 if (done) Muted("Done")

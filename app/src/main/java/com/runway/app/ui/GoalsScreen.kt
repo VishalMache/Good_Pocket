@@ -65,9 +65,29 @@ fun GoalsScreen(
 
     LazyColumn(
         modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = Margin, end = Margin, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(key = "header") {
+            TabHeader("Goals", "Save for later, think before buying") {
+                ToolButton(Ic.Settings, "Settings") { go("settings") }
+            }
+        }
+        item(key = "total") {
+            Headline {
+                Eyebrow("Set aside for later")
+                Text(
+                    Money.format(animatedAmount(snapshot?.fundsReserved ?: 0)),
+                    style = MaterialTheme.typography.displayLarge,
+                )
+                Text(
+                    if (state.funds.isEmpty()) "Plant a fund and watch it grow."
+                    else "Across ${state.funds.size} ${if (state.funds.size == 1) "fund" else "funds"}. Kept out of your daily number.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         item(key = "funds-title") { SectionTitle("Sinking funds") }
         if (state.funds.isEmpty()) item(key = "funds-empty") {
             Panel {
@@ -86,7 +106,7 @@ fun GoalsScreen(
             )
         }
         item(key = "funds-add") {
-            OutlinedButton({ creating = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) { Text("Add a fund") }
+            SoftButton("+ Add a fund") { creating = true }
         }
 
         item(key = "wish-title") { SectionTitle("Wishlist", Modifier.padding(top = 12.dp)) }
@@ -105,7 +125,7 @@ fun GoalsScreen(
             )
         }
         item(key = "wish-add") {
-            OutlinedButton({ wishing = true }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) { Text("Add a wish") }
+            SoftButton("+ Add a wish") { wishing = true }
         }
     }
 
@@ -134,9 +154,10 @@ private fun FundCard(
     modifier: Modifier,
 ) {
     Panel(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconBadge(Ic.Savings)
             Text(fund.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            Text(Money.format(status.setAside), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            Text(Money.format(status.setAside), style = MaterialTheme.typography.titleLarge, color = pocket.positive)
         }
         Bar(status.setAside + status.spent, status.target, Modifier.padding(vertical = 8.dp))
         val left = status.due.toEpochDay() - today.toEpochDay()
@@ -156,7 +177,8 @@ private fun WishCard(wish: Wish, allowance: Long, now: Long, onBuy: () -> Unit, 
     val readyAt = Wishlist.readyAt(wish.addedAt)
     val ready = now >= readyAt
     Panel(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            IconBadge(Ic.CardGiftcard)
             Text(wish.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Text(Money.format(wish.price), style = MaterialTheme.typography.titleLarge)
         }
