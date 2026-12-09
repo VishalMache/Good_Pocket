@@ -2,6 +2,8 @@ package com.runway.app.data
 
 import androidx.room.withTransaction
 import com.runway.core.Charge
+import com.runway.core.QuickEntry
+import com.runway.core.StatementRow
 import com.runway.core.Frequency
 import com.runway.core.Ledger
 import com.runway.core.NameMatch
@@ -55,6 +57,10 @@ data class AppState(
     val funds get() = essentials.filter { it.isFund }
 
     val onboarded get() = config != null
+
+    /** Statement rows must be older than this day to be imported. */
+    val importCutoff: LocalDate?
+        get() = config?.let { c -> (txns.map { it.date } + c.start).min() }
     val review get() = txns.filter { it.needsReview }
     val checkInDue get() = config != null && today.toEpochDay() - config.lastCheckInDay >= 7
     val daysLabel get() = snapshot?.let { if (it.daysLeft == 1) "1 day" else "${it.daysLeft} days" }.orEmpty()
@@ -402,6 +408,50 @@ class Repository(private val db: RunwayDatabase) {
                 .forEach { dao.update(it.copy(commitmentId = id, category = it.category ?: "Bills")) }
         }
         onChanged()
+    }
+
+    // ---- statement import ----
+
+    /**
+     * Adds history from a bank statement. Only rows older than everything already recorded are taken,
+     * so nothing is counted twice, and the starting balances absorb them so today's money is unchanged.
+     * Returns how many rows were added.
+     */
+    suspend fun importStatement(rows: List<StatementRow>): Int {
+        val state = current()
+        val cutoff = state.importCutoff ?: return 0
+        var added = 0
+        db.withTransaction {
+            val history = rows.filter { it.date.isBefore(cutoff) }.map(::fromStatement)
+            history.forEach { dao.insert(it) }
+            val entries = history.map { it.toEntry() }
+            Wallet.entries.forEach { wallet ->
+                val net = Ledger.balance(entries, wallet)
+                if (net == 0L) return@forEach
+                val opening = state.txns.firstOrNull { it.type == TxnType.OPENING && it.wallet == wallet }
+                if (opening != null) dao.update(opening.copy(amount = opening.amount - net))
+                else dao.insert(Txn(type = TxnType.OPENING, amount = -net, wallet = wallet, at = noon(cutoff)))
+            }
+            added = history.size
+        }
+        onChanged()
+        return added
+    }
+
+    private fun noon(date: LocalDate) =
+        date.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun fromStatement(row: StatementRow): Txn {
+        val words = row.description.lowercase().split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.toSet()
+        val amount = kotlin.math.abs(row.amount)
+        val note = row.description.take(120)
+        return when {
+            row.amount < 0 && ("atm" in words || "atw" in words) ->
+                Txn(type = TxnType.TRANSFER, amount = amount, at = noon(row.date), note = note)
+            row.amount < 0 ->
+                Txn(type = TxnType.EXPENSE, amount = amount, at = noon(row.date), category = QuickEntry.categoryFor(words), note = note)
+            else -> Txn(type = TxnType.INCOME, amount = amount, at = noon(row.date), category = "Income", note = note)
+        }
     }
 
     // ---- scan and pay ----

@@ -324,7 +324,7 @@ fun txnTitle(txn: Txn, state: AppState): String {
     return when (txn.type) {
         TxnType.OPENING -> "Starting ${walletName(txn.wallet).lowercase()} balance"
         TxnType.EXPENSE -> txn.merchantName ?: txn.note.ifBlank { txn.category ?: "Spent" }
-        TxnType.INCOME -> txn.merchantName ?: "Money received"
+        TxnType.INCOME -> txn.merchantName ?: txn.note.ifBlank { "Money received" }
         TxnType.TRANSFER -> if (txn.wallet == Wallet.BANK) "Bank to cash" else "Cash to bank"
         TxnType.LEND -> "Lent to $person"
         TxnType.REPAYMENT -> "$person paid back"

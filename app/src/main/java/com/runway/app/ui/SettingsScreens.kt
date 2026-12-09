@@ -38,6 +38,7 @@ import com.runway.app.capture.InstalledApp
 import com.runway.app.capture.Sources
 import com.runway.app.data.AppState
 import com.runway.app.data.CaptureRecord
+import com.runway.app.online.Online
 import com.runway.app.data.MerchantRule
 import com.runway.core.Money
 import com.runway.core.PaymentParser
@@ -135,6 +136,8 @@ fun SettingsScreen(
                 MenuRow(Ic.Tune, "Your plan", "Essentials, reserve and goal") { go("setup?mode=EDIT") }
                 InsetDivider(48.dp)
                 MenuRow(Ic.CalendarMonth, "Start a new cycle", "When your money arrives") { go("setup?mode=PAYDAY") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.AccountBalance, "Import bank history", "From a CSV statement") { go("import") }
                 if (saved > 0) {
                     InsetDivider(48.dp)
                     MenuRow(
@@ -154,6 +157,16 @@ fun SettingsScreen(
                 MenuRow(Ic.Group, "Share my status", "How you're doing, with no amounts") { sharing = true }
             }
 
+            Section("Online") {
+                MenuRow(Ic.Person, "Account", Online.email ?: "Not signed in. Everything works without it") { go("account") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.Group, "Live split", "Share costs with friends on their own phones") { go("livekitty") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.Notifications, "Live status", "Let a parent see how you're doing") { go("livestatus") }
+                InsetDivider(48.dp)
+                MenuRow(Ic.Bolt, "Ask Tuckday", "Plain answers about your numbers") { go("companion") }
+            }
+
             if (access.notifications) {
                 Panel {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -168,7 +181,7 @@ fun SettingsScreen(
             }
 
             Muted(
-                "Version 0.9.0. Tuckday has no internet permission and your data is not backed up. Uninstalling erases it.",
+                "Version 0.11.1. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
                 Modifier.padding(vertical = 8.dp),
             )
         }
@@ -200,7 +213,7 @@ fun SettingsScreen(
 }
 
 /** A summary for family: whether the money will last, and nothing about what it was spent on. */
-private fun statusMessage(state: AppState): String {
+fun statusMessage(state: AppState): String {
     val day = DateTimeFormatter.ofPattern("d MMM")
     val snapshot = state.snapshot ?: return "No status yet."
     val runway = state.runway

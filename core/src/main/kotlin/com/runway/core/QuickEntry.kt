@@ -40,6 +40,9 @@ object QuickEntry {
 
     fun parse(text: String): List<QuickItem> = text.split(breaks).flatMap(::splitOnAnd).mapNotNull(::read)
 
+    fun categoryFor(words: Set<String>): String =
+        categories.firstOrNull { (_, keys) -> words.any { it in keys } }?.first ?: "Other"
+
     /** "chai 20 and auto 40" is two entries, but "bread and butter 40" is one. */
     private fun splitOnAnd(text: String): List<String> {
         val parts = text.split(and)
@@ -88,7 +91,7 @@ object QuickEntry {
             has("received|salary|credited|pocket money") || lower == "got" || lower == "i got" ->
                 QuickItem(TxnType.INCOME, amount, wallet, null, cleaned("got", "received", "credited"), null)
             else -> {
-                val category = categories.firstOrNull { (_, keys) -> words.any { it in keys } }?.first ?: "Other"
+                val category = categoryFor(words)
                 QuickItem(TxnType.EXPENSE, amount, wallet, category, cleaned().replaceFirstChar(Char::uppercase), null)
             }
         }

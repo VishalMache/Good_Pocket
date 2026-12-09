@@ -32,6 +32,7 @@ import com.adamglin.phosphoricons.duotone.SlidersHorizontal as DuotoneSlidershor
 import com.adamglin.phosphoricons.duotone.SquaresFour as DuotoneSquaresfour
 import com.adamglin.phosphoricons.duotone.Storefront as DuotoneStorefront
 import com.adamglin.phosphoricons.duotone.UsersThree as DuotoneUsersthree
+import com.adamglin.phosphoricons.duotone.User as DuotoneUser
 import com.adamglin.phosphoricons.duotone.Wallet as DuotoneWallet
 import com.adamglin.phosphoricons.fill.ArrowsLeftRight as FillArrowsleftright
 import com.adamglin.phosphoricons.fill.House as FillHouse
@@ -81,6 +82,7 @@ object Ic {
     val Edit: ImageVector get() = PhosphorIcons.Regular.RegularPencilsimple
     val ExpandLess: ImageVector get() = PhosphorIcons.Regular.RegularCaretup
     val ExpandMore: ImageVector get() = PhosphorIcons.Regular.RegularCaretdown
+    val Person: ImageVector get() = PhosphorIcons.Duotone.DuotoneUser
     val Group: ImageVector get() = PhosphorIcons.Duotone.DuotoneUsersthree
     val Handshake: ImageVector get() = PhosphorIcons.Duotone.DuotoneHandshake
     val KeyboardArrowRight: ImageVector get() = PhosphorIcons.Regular.RegularCaretright

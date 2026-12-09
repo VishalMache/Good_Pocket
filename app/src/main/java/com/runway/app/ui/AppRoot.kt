@@ -298,6 +298,15 @@ private fun Routes(
             )
         }
 
+        composable("import") {
+            ImportScreen(latestState.value, onImport = { repository.importStatement(it) }, onBack = ::back)
+        }
+        composable("account") { AccountScreen(::back) }
+        composable("livekitty") { LiveKittyScreen(latestState.value.config?.myName.orEmpty(), ::go, ::back) }
+        composable("livestatus") { LiveStatusScreen(latestState.value, ::go, ::back) }
+        composable("companion") { CompanionScreen(latestState.value, ::go, ::back) }
+        composable("kitty") { KittyScreen(latestState.value.config?.myName.orEmpty(), ::go, ::back) }
+
         composable("review") {
             ReviewScreen(latestState.value, ::go, onSave = { save(it) }, onDelete = ::delete, onBack = ::back)
         }

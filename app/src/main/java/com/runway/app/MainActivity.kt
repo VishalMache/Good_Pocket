@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Appearance.load(this)
+        com.runway.app.online.Online.load(this)
         if (savedInstanceState == null) requestedRoute = intent.getStringExtra(EXTRA_ROUTE)
         setContent {
             RunwayTheme {
