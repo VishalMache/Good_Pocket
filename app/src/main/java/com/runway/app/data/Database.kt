@@ -195,7 +195,7 @@ interface LedgerDao {
     entities = [
         Txn::class, Person::class, Essential::class, Config::class, MerchantRule::class, CaptureRecord::class, Wish::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = false,
 )
 abstract class RunwayDatabase : RoomDatabase() {
@@ -225,6 +225,20 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
             "CREATE TABLE IF NOT EXISTS `wish` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
                 "`name` TEXT NOT NULL, `price` INTEGER NOT NULL, `addedAt` INTEGER NOT NULL, `reminded` INTEGER NOT NULL)",
         )
+    }
+}
+
+/** 0.12 straight to 0.14: the phone never had split tables, so nothing changes. */
+val MIGRATION_4_6 = object : Migration(4, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {}
+}
+
+/** 0.13 to 0.14: split moved to shared online groups, so its tables on the phone go. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf("split_share", "split_expense", "split_settlement", "split_member", "split_group").forEach {
+            db.execSQL("DROP TABLE IF EXISTS `$it`")
+        }
     }
 }
 

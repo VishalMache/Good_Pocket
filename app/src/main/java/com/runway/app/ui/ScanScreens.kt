@@ -212,22 +212,19 @@ private fun read(reader: MultiFormatReader, binarizer: Binarizer): String? = try
     reader.reset()
 }
 
-/** A payment that settles a group split: the group, who is paid, and who pays. */
-data class GroupPay(val kitty: String, val to: String, val from: String)
-
 /** Shows what a payment costs before it happens, then hands it to a UPI app. */
 @Composable
-fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: () -> Unit, group: GroupPay? = null) {
+fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: () -> Unit) {
     val context = LocalContext.current
     val config = state.config ?: return
     val before = state.snapshot ?: return
     var amountText by rememberSaveable { mutableStateOf(link.amount?.let(Money::plain).orEmpty()) }
-    var category by rememberSaveable { mutableStateOf(if (group != null) "Other" else "Food") }
+    var category by rememberSaveable { mutableStateOf("Food") }
     val amount = link.amount ?: Money.parse(amountText) ?: 0
 
     fun remember() = PendingPay.save(
         context,
-        PendingPay(amount, link.displayName, link.payee, category, System.currentTimeMillis(), group?.kitty.orEmpty(), group?.to.orEmpty(), group?.from.orEmpty()),
+        PendingPay(amount, link.displayName, link.payee, category, System.currentTimeMillis()),
     )
 
     SubScreen("Before you pay", onBack) { modifier ->

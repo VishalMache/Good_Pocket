@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
@@ -51,9 +52,8 @@ import com.runway.app.data.AppState
 import com.runway.app.data.Essential
 import com.runway.app.data.Txn
 import com.runway.app.pay.PendingPay
-import com.runway.app.online.Online
-import android.widget.Toast
-import org.json.JSONObject
+import com.runway.app.online.Splits
+import com.runway.app.online.GroupView
 import com.runway.core.Money
 import com.runway.core.UpiLink
 import com.runway.app.data.Wish
@@ -169,6 +169,13 @@ private fun Routes(
     fun back() {
         if (!nav.popBackStack()) nav.navigate(MAIN)
     }
+    /** Back to the list of groups, for when a group is left, deleted or no longer there. */
+    fun splitHome() {
+        if (!nav.popBackStack("split", inclusive = false)) {
+            nav.popBackStack(MAIN, inclusive = false)
+            nav.navigate("split")
+        }
+    }
     fun saveIdentity(name: String, upi: String) = act { repository.updateConfig { it.copy(myName = name, myUpiId = upi) } }
     fun save(txn: Txn, newPerson: String? = null) {
         app.notifier.dismissPayment(txn.id)
@@ -208,15 +215,15 @@ private fun Routes(
                 TextButton({
                     act {
                         repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at)
-                        if (pay.kitty.isNotEmpty()) {
+                        if (pay.splitGroup.isNotEmpty()) {
                             try {
-                                Online.rpc(
-                                    "record_settlement",
-                                    JSONObject().put("k", pay.kitty).put("from_id", pay.fromUser).put("to_id", pay.toUser).put("amt", pay.amount),
-                                )
+                                Splits.recordPayment(pay.splitGroup, pay.fromMember, pay.toMember, pay.amount, viaUpi = true)
                             } catch (e: Exception) {
                                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                    Toast.makeText(context, "Paid, but the group wasn't updated. Open the group and tap Mark paid.", Toast.LENGTH_LONG).show()
+                                    android.widget.Toast.makeText(
+                                        context, "Paid, but the group wasn't updated. Open it, tap Settle up and choose Paid another way.",
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
                                 }
                             }
                         }
@@ -319,10 +326,8 @@ private fun Routes(
             ImportScreen(latestState.value, onImport = { repository.importStatement(it) }, onBack = ::back)
         }
         composable("account") { AccountScreen(::back) }
-        composable("livekitty") { LiveKittyScreen(latestState.value.config?.myName.orEmpty(), ::go, ::back) }
         composable("livestatus") { LiveStatusScreen(latestState.value, ::go, ::back) }
         composable("companion") { CompanionScreen(latestState.value, ::go, ::back) }
-        composable("kitty") { KittyScreen(latestState.value.config?.myName.orEmpty(), ::go, ::back) }
 
         composable("review") {
             ReviewScreen(latestState.value, ::go, onSave = { save(it) }, onDelete = ::delete, onBack = ::back)
@@ -378,17 +383,44 @@ private fun Routes(
                 onBack = ::back,
             )
         }
-        composable(
-            "pay?code={code}&kitty={kitty}&to={to}&from={from}",
-            arguments = listOf("code", "kitty", "to", "from").map { navArgument(it) { type = NavType.StringType; defaultValue = "" } },
-        ) { entry ->
+        composable("pay?code={code}", arguments = listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { entry ->
             val link = remember(entry) { UpiLink.parse(entry.arguments?.getString("code").orEmpty()) }
-            val group = remember(entry) {
-                entry.arguments?.getString("kitty").orEmpty().takeIf { it.isNotEmpty() }
-                    ?.let { GroupPay(it, entry.arguments?.getString("to").orEmpty(), entry.arguments?.getString("from").orEmpty()) }
-            }
             if (link == null) LaunchedEffect(Unit) { back() }
-            else PayScreen(latestState.value, link, onBack = ::back, onHandedOver = ::back, group = group)
+            else PayScreen(latestState.value, link, onBack = ::back, onHandedOver = ::back)
+        }
+
+        composable("split") { SplitHomeScreen(::go, ::back) }
+        composable("split/new") {
+            NewGroupScreen(latestState.value, ::go, onCreated = { id -> nav.navigate("split/$id") { popUpTo("split/new") { inclusive = true } } }, onBack = ::back)
+        }
+        composable("split/join") {
+            JoinGroupScreen(latestState.value, ::go, onJoined = { id -> nav.navigate("split/$id") { popUpTo("split/join") { inclusive = true } } }, onBack = ::back)
+        }
+        composable("split/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+            SplitGroup(entry, ::splitHome) { view -> GroupScreen(view, latestState.value.today, ::go, ::back) }
+        }
+        composable(
+            "split/{id}/bill?expenseId={expenseId}",
+            arguments = listOf(navArgument("id") { type = NavType.StringType }, navArgument("expenseId") { type = NavType.StringType; defaultValue = "" }),
+        ) { entry ->
+            val expenseId = entry.arguments?.getString("expenseId").orEmpty()
+            SplitGroup(entry, ::splitHome) { view ->
+                // Read once, so a refresh does not reset the form.
+                val existing = remember { view.expenses.firstOrNull { it.id == expenseId } }
+                if (expenseId.isNotEmpty() && existing == null) LaunchedEffect(Unit) { back() }
+                else BillScreen(view, existing, onDone = ::back, onBack = ::back)
+            }
+        }
+        composable(
+            "split/{id}/settle?from={from}&to={to}",
+            arguments = listOf("id", "from", "to").map { navArgument(it) { type = NavType.StringType; defaultValue = "" } },
+        ) { entry ->
+            SplitGroup(entry, ::splitHome) { view ->
+                SettleScreen(view, entry.arguments?.getString("from").orEmpty(), entry.arguments?.getString("to").orEmpty(), ::back)
+            }
+        }
+        composable("split/{id}/settings", arguments = listOf(navArgument("id") { type = NavType.StringType })) { entry ->
+            SplitGroup(entry, ::splitHome) { view -> GroupSettingsScreen(view, onGone = ::splitHome, onBack = ::back) }
         }
 
         composable("week") {
@@ -492,6 +524,22 @@ private fun MainTabs(
                     Tab.GOALS -> GoalsScreen(state, go, onSaveFund, onDeleteFund, onAddWish, onDeleteWish)
                 }
             }
+        }
+    }
+}
+
+/** Shows a split group's screen once groups are loaded. A group that is gone sends you back to the list. */
+@Composable
+private fun SplitGroup(entry: NavBackStackEntry, onMissing: () -> Unit, content: @Composable (GroupView) -> Unit) {
+    val id = entry.arguments?.getString("id").orEmpty()
+    val data = Splits.data
+    LaunchedEffect(Unit) { if (Splits.data == null) runCatching { Splits.refresh() } }
+    val view = data?.group(id)
+    when {
+        view != null -> content(view)
+        data != null -> LaunchedEffect(id) { onMissing() }
+        else -> SubScreen("Split", onMissing) { modifier ->
+            Muted("Loading...", modifier.padding(horizontal = Margin, vertical = 16.dp))
         }
     }
 }

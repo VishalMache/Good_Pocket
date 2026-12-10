@@ -160,8 +160,6 @@ fun SettingsScreen(
             Section("Online") {
                 MenuRow(Ic.Person, "Account", Online.email ?: "Not signed in. Everything works without it") { go("account") }
                 InsetDivider(48.dp)
-                MenuRow(Ic.Group, "Live split", "Share costs with friends on their own phones") { go("livekitty") }
-                InsetDivider(48.dp)
                 MenuRow(Ic.Notifications, "Live status", "Let a parent see how you're doing") { go("livestatus") }
                 InsetDivider(48.dp)
                 MenuRow(Ic.Bolt, "Ask Tuckday", "Plain answers about your numbers") { go("companion") }
@@ -181,7 +179,7 @@ fun SettingsScreen(
             }
 
             Muted(
-                "Version 0.12.0. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
+                "Version 0.14.0. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
                 Modifier.padding(vertical = 8.dp),
             )
         }
