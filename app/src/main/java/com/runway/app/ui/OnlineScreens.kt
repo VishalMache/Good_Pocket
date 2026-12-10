@@ -1,6 +1,7 @@
 package com.runway.app.ui
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import com.runway.app.online.Failure
 import com.runway.app.online.Online
 import com.runway.core.Kitty
 import com.runway.core.KittyExpense
+import com.runway.core.KittyPayment
 import com.runway.core.Money
 import com.runway.core.Weekly
 import kotlinx.coroutines.CoroutineScope
@@ -144,6 +146,7 @@ fun AccountScreen(onBack: () -> Unit) {
 // ---- live kitty ----
 
 private data class LiveKitty(val id: String, val name: String, val code: String)
+private data class LivePay(val id: String, val from: String, val to: String, val amount: Long, val mine: Boolean)
 private data class LiveCost(val id: String, val what: String, val amount: Long, val paidBy: String, val between: List<String>)
 
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
@@ -157,6 +160,10 @@ fun LiveKittyScreen(myName: String, go: (String) -> Unit, onBack: () -> Unit) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var names by remember { mutableStateOf(mapOf<String, String>()) }
     var costs by remember { mutableStateOf(listOf<LiveCost>()) }
+    var upis by remember { mutableStateOf(mapOf<String, String>()) }
+    var pays by remember { mutableStateOf(listOf<LivePay>()) }
+    val mePrefs = remember { context.getSharedPreferences("kitty_me", android.content.Context.MODE_PRIVATE) }
+    var myUpi by rememberSaveable { mutableStateOf(mePrefs.getString("upi", "").orEmpty()) }
     var reload by remember { mutableIntStateOf(0) }
 
     var myNameField by rememberSaveable { mutableStateOf(myName) }
@@ -174,8 +181,11 @@ fun LiveKittyScreen(myName: String, go: (String) -> Unit, onBack: () -> Unit) {
                 .map { LiveKitty(it.getString("id"), it.getString("name"), it.getString("code")) }
             val id = open
             if (id != null) {
-                names = Online.rows("kitty_members?select=user_id,name&kitty_id=eq.$id").objects()
-                    .associate { it.getString("user_id") to it.getString("name") }
+                val members = Online.rows("kitty_members?select=user_id,name,upi&kitty_id=eq.$id").objects()
+                names = members.associate { it.getString("user_id") to it.getString("name") }
+                upis = members.filter { it.optString("upi").isNotBlank() }.associate { it.getString("user_id") to it.getString("upi") }
+                pays = Online.rows("kitty_settlements?select=id,from_user,to_user,amount,created_by&kitty_id=eq.$id&order=created_at.asc").objects()
+                    .map { LivePay(it.getString("id"), it.getString("from_user"), it.getString("to_user"), it.getLong("amount"), it.getString("created_by") == Online.userId) }
                 costs = Online.rows("kitty_expenses?select=id,what,amount,paid_by,split_between&kitty_id=eq.$id&order=created_at.asc").objects()
                     .map { LiveCost(it.getString("id"), it.getString("what"), it.getLong("amount"), it.getString("paid_by"), it.getJSONArray("split_between").strings()) }
             }
@@ -183,43 +193,49 @@ fun LiveKittyScreen(myName: String, go: (String) -> Unit, onBack: () -> Unit) {
     }
 
     val selected = kitties?.firstOrNull { it.id == open }
-    SubScreen(selected?.name ?: "Live split", { if (open != null) open = null else onBack() }) { modifier ->
+    SubScreen(selected?.name ?: "Groups", { if (open != null) open = null else onBack() }) { modifier ->
         Column(
             modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (!Online.signedIn) {
                 SignInFirst(go)
+                SoftButton("Split on this phone only (no sign-in)") { go("kitty") }
                 return@Column
             }
             Problem(job.error)
             val label = myNameField.trim()
 
             if (selected == null) {
-                Section("Your name in splits") { NameField(myNameField, { myNameField = it }, "Name your friends see") }
-                Section("Start one") {
-                    NameField(newName, { newName = it }, "Split name, like Flat 4B")
-                    PrimaryButton("Create split", Modifier.padding(vertical = 8.dp), enabled = newName.isNotBlank() && label.isNotEmpty() && !job.busy) {
+                Section("About you") {
+                    NameField(myNameField, { myNameField = it }, "Name your friends see")
+                    NameField(myUpi, { myUpi = it.trim(); mePrefs.edit().putString("upi", myUpi).apply() }, "Your UPI ID, like name@bank (so friends can pay you)")
+                }
+                Section("Create a group") {
+                    NameField(newName, { newName = it }, "Group name, like Goa trip")
+                    PrimaryButton("Create group", Modifier.padding(vertical = 8.dp), enabled = newName.isNotBlank() && label.isNotEmpty() && !job.busy) {
                         job.run {
                             val made = JSONObject(Online.rpc("create_kitty", JSONObject().put("kitty_name", newName).put("my_name", label)))
                             newName = ""
                             open = made.getString("id")
+                            if (myUpi.isNotEmpty()) Online.rpc("set_my_upi", JSONObject().put("k", open).put("my_upi", myUpi))
                         }
                     }
                 }
-                Section("Join a friend's") {
-                    NameField(code, { code = it.uppercase().take(8) }, "Split code")
+                Section("Join a group") {
+                    NameField(code, { code = it.uppercase().take(8) }, "Group code")
                     SoftButton("Join", Modifier.padding(vertical = 8.dp)) {
                         if (code.length >= 6 && label.isNotEmpty() && !job.busy) job.run {
                             val joined = JSONObject(Online.rpc("join_kitty", JSONObject().put("kitty_code", code).put("my_name", label)))
                             code = ""
                             open = joined.getString("id")
+                            if (myUpi.isNotEmpty()) Online.rpc("set_my_upi", JSONObject().put("k", open).put("my_upi", myUpi))
                         }
                     }
                     if (label.isEmpty()) Muted("Enter your name above first.")
                 }
                 val list = kitties.orEmpty()
-                if (list.isNotEmpty()) Section("Your splits") {
+                if (list.isNotEmpty()) Section("Your groups") {
                     list.forEach { MenuRow(Ic.Group, it.name, "Code ${it.code}") { open = it.id } }
                 }
             } else {
@@ -228,18 +244,27 @@ fun LiveKittyScreen(myName: String, go: (String) -> Unit, onBack: () -> Unit) {
                 val between = ids.filter { it !in leftOut }
                 val amount = Money.parse(amountText)?.takeIf { it > 0 }
                 val expenses = costs.map { KittyExpense(it.what, it.amount, it.paidBy, it.between) }
-                val transfers = Kitty.settle(ids, expenses)
+                val payments = pays.map { KittyPayment(it.from, it.to, it.amount) }
+                val transfers = Kitty.settle(ids, expenses, payments)
+                val me = Online.userId
                 fun nameOf(id: String) = names[id] ?: "Someone"
 
                 Section("Invite friends") {
-                    Line("Split code", selected.code, strong = true)
-                    Muted("Friends enter this code under Join a friend's.", Modifier.padding(bottom = 8.dp))
+                    Line("Group code", selected.code, strong = true)
+                    Muted("Friends enter this code under Join a group.", Modifier.padding(bottom = 8.dp))
                     SoftButton("Share code", Modifier.padding(bottom = 8.dp)) {
-                        val text = "Join my Tuckday split \"${selected.name}\" with code ${selected.code}"
+                        val text = "Join my Tuckday group \"${selected.name}\" with code ${selected.code}"
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share with"))
                     }
                 }
                 Section("Who's in") { Text(ids.joinToString(", ") { nameOf(it) }, Modifier.padding(vertical = 8.dp)) }
+                Section("Your UPI ID") {
+                    NameField(myUpi, { myUpi = it.trim(); mePrefs.edit().putString("upi", myUpi).apply() }, "name@bank")
+                    Muted(if (upis[me] == null) "Friends can't pay you from the app until you save this." else "Saved: ${upis[me]}", Modifier.padding(vertical = 4.dp))
+                    SoftButton("Save UPI ID", Modifier.padding(bottom = 8.dp)) {
+                        job.run { Online.rpc("set_my_upi", JSONObject().put("k", selected.id).put("my_upi", myUpi)); reload++ }
+                    }
+                }
 
                 if (ids.size >= 2) Section("Add a cost") {
                     NameField(what, { what = it }, "What for")
@@ -267,10 +292,34 @@ fun LiveKittyScreen(myName: String, go: (String) -> Unit, onBack: () -> Unit) {
                     }
                 } else Muted("Costs can be added once a second person joins.")
 
+                fun record(from: String, to: String, amount: Long) = job.run {
+                    Online.rpc("record_settlement", JSONObject().put("k", selected.id).put("from_id", from).put("to_id", to).put("amt", amount))
+                    reload++
+                }
                 if (costs.isNotEmpty()) {
                     Section("To settle up") {
                         if (transfers.isEmpty()) Line("Everyone is even", "")
-                        transfers.forEach { Line("${nameOf(it.from)} pays ${nameOf(it.to)}", Money.format(it.amount)) }
+                        transfers.forEach { t ->
+                            Line("${nameOf(t.from)} pays ${nameOf(t.to)}", Money.format(t.amount))
+                            if (t.from == me) {
+                                val upi = upis[t.to]
+                                if (upi != null) {
+                                    val uri = "upi://pay?pa=${Uri.encode(upi)}&pn=${Uri.encode(nameOf(t.to))}&am=${Money.plain(t.amount)}&cu=INR&tn=${Uri.encode("Tuckday " + selected.name)}"
+                                    PrimaryButton("Pay ${Money.format(t.amount)} with UPI app", Modifier.padding(vertical = 4.dp)) {
+                                        go("pay?code=${Uri.encode(uri)}&kitty=${selected.id}&to=${t.to}&from=${t.from}")
+                                    }
+                                } else Muted("${nameOf(t.to)} hasn't added a UPI ID yet.")
+                                SoftButton("Mark paid (cash or other)", Modifier.padding(bottom = 8.dp)) { if (!job.busy) record(t.from, t.to, t.amount) }
+                            } else if (t.to == me) {
+                                SoftButton("Mark received", Modifier.padding(vertical = 4.dp)) { if (!job.busy) record(t.from, t.to, t.amount) }
+                            }
+                        }
+                    }
+                    if (pays.isNotEmpty()) Section("Settled") {
+                        pays.reversed().forEach { p ->
+                            Line("${nameOf(p.from)} paid ${nameOf(p.to)}", Money.format(p.amount))
+                            if (p.mine) TextButton({ job.run { Online.rpc("remove_settlement", JSONObject().put("sid", p.id)); reload++ } }) { Text("Undo") }
+                        }
                     }
                     Section("Costs") {
                         costs.reversed().forEach { cost ->

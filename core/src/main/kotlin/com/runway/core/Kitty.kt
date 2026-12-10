@@ -5,9 +5,12 @@ data class KittyExpense(val what: String, val amount: Long, val paidBy: String, 
 
 data class KittyTransfer(val from: String, val to: String, val amount: Long)
 
+/** Money [from] has already handed to [to] to settle up. */
+data class KittyPayment(val from: String, val to: String, val amount: Long)
+
 object Kitty {
     /** What each member is owed (positive) or owes (negative). */
-    fun balances(members: List<String>, expenses: List<KittyExpense>): Map<String, Long> {
+    fun balances(members: List<String>, expenses: List<KittyExpense>, payments: List<KittyPayment> = emptyList()): Map<String, Long> {
         val net = members.associateWith { 0L }.toMutableMap()
         for (e in expenses) {
             if (e.between.isEmpty()) continue
@@ -17,12 +20,16 @@ object Kitty {
             val spare = (e.amount % e.between.size).toInt()
             e.between.forEachIndexed { i, name -> net.merge(name, -(share + if (i < spare) 1 else 0), Long::plus) }
         }
+        for (p in payments) {
+            net.merge(p.from, p.amount, Long::plus)
+            net.merge(p.to, -p.amount, Long::plus)
+        }
         return net
     }
 
     /** A short list of payments that leaves everyone even: biggest debtor pays biggest creditor. */
-    fun settle(members: List<String>, expenses: List<KittyExpense>): List<KittyTransfer> {
-        val net = balances(members, expenses).toMutableMap()
+    fun settle(members: List<String>, expenses: List<KittyExpense>, payments: List<KittyPayment> = emptyList()): List<KittyTransfer> {
+        val net = balances(members, expenses, payments).toMutableMap()
         val transfers = mutableListOf<KittyTransfer>()
         while (true) {
             val to = net.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key ?: break

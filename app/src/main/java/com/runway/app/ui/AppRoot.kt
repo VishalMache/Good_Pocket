@@ -51,6 +51,9 @@ import com.runway.app.data.AppState
 import com.runway.app.data.Essential
 import com.runway.app.data.Txn
 import com.runway.app.pay.PendingPay
+import com.runway.app.online.Online
+import android.widget.Toast
+import org.json.JSONObject
 import com.runway.core.Money
 import com.runway.core.UpiLink
 import com.runway.app.data.Wish
@@ -203,7 +206,21 @@ private fun Routes(
             text = { Text("${Money.format(pay.amount)} to ${pay.name}") },
             confirmButton = {
                 TextButton({
-                    act { repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at) }
+                    act {
+                        repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at)
+                        if (pay.kitty.isNotEmpty()) {
+                            try {
+                                Online.rpc(
+                                    "record_settlement",
+                                    JSONObject().put("k", pay.kitty).put("from_id", pay.fromUser).put("to_id", pay.toUser).put("amt", pay.amount),
+                                )
+                            } catch (e: Exception) {
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    Toast.makeText(context, "Paid, but the group wasn't updated. Open the group and tap Mark paid.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                    }
                     finish()
                 }) { Text("Yes, I paid") }
             },
@@ -361,10 +378,17 @@ private fun Routes(
                 onBack = ::back,
             )
         }
-        composable("pay?code={code}", arguments = listOf(navArgument("code") { type = NavType.StringType; defaultValue = "" })) { entry ->
+        composable(
+            "pay?code={code}&kitty={kitty}&to={to}&from={from}",
+            arguments = listOf("code", "kitty", "to", "from").map { navArgument(it) { type = NavType.StringType; defaultValue = "" } },
+        ) { entry ->
             val link = remember(entry) { UpiLink.parse(entry.arguments?.getString("code").orEmpty()) }
+            val group = remember(entry) {
+                entry.arguments?.getString("kitty").orEmpty().takeIf { it.isNotEmpty() }
+                    ?.let { GroupPay(it, entry.arguments?.getString("to").orEmpty(), entry.arguments?.getString("from").orEmpty()) }
+            }
             if (link == null) LaunchedEffect(Unit) { back() }
-            else PayScreen(latestState.value, link, onBack = ::back, onHandedOver = ::back)
+            else PayScreen(latestState.value, link, onBack = ::back, onHandedOver = ::back, group = group)
         }
 
         composable("week") {

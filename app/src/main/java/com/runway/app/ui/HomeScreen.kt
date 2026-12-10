@@ -243,7 +243,7 @@ private fun QuickActions(go: (String) -> Unit) {
         ActionTile(Ic.ArrowDownward, "Received", each) { go("add?type=INCOME") }
         ActionTile(Ic.VolunteerActivism, "Lent", each) { go("add?type=LEND") }
         ActionTile(Ic.Undo, "Got back", each) { go("add?type=REPAYMENT") }
-        ActionTile(Ic.Group, "Split", each) { go("kitty") }
+        ActionTile(Ic.Group, "Split", each) { go("livekitty") }
     }
 }
 

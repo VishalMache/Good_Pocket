@@ -103,7 +103,7 @@ fun FriendsScreen(state: AppState, go: (String) -> Unit, modifier: Modifier = Mo
             }
         }
         item(key = "borrowed") { SoftButton("I borrowed money") { go("add?type=BORROW") } }
-        item(key = "kitty") { Panel { MenuRow(Ic.Group, "Split", "Share costs with flatmates or on a trip") { go("kitty") } } }
+        item(key = "kitty") { Panel { MenuRow(Ic.Group, "Groups & split", "Create a group, split costs, settle with UPI") { go("livekitty") } } }
         if (state.people.isEmpty()) item(key = "empty") {
             EmptyState(Ic.Group, "Nothing lent or borrowed", "Tap Lend money and it shows up here until it's repaid.")
         }
