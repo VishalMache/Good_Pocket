@@ -181,7 +181,7 @@ fun SettingsScreen(
             }
 
             Muted(
-                "Version 0.11.1. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
+                "Version 0.12.0. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
                 Modifier.padding(vertical = 8.dp),
             )
         }
