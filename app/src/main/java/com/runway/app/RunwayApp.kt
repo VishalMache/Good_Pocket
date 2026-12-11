@@ -10,6 +10,7 @@ import com.runway.app.data.MIGRATION_2_3
 import com.runway.app.data.MIGRATION_3_4
 import com.runway.app.data.MIGRATION_4_6
 import com.runway.app.data.MIGRATION_5_6
+import com.runway.app.data.MIGRATION_6_7
 import com.runway.app.data.Repository
 import com.runway.app.data.RunwayDatabase
 import com.runway.app.notify.Notifier
@@ -24,7 +25,7 @@ class RunwayApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val database by lazy {
-        Room.databaseBuilder(this, RunwayDatabase::class.java, "runway.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_6, MIGRATION_5_6).build()
+        Room.databaseBuilder(this, RunwayDatabase::class.java, "runway.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_6, MIGRATION_5_6, MIGRATION_6_7).build()
     }
     val sources by lazy { Sources(this) }
     val repository by lazy { Repository(database) }
@@ -51,9 +52,12 @@ class RunwayApp : Application() {
         if (txn.type != com.runway.core.TxnType.EXPENSE) return
         val pay = com.runway.app.pay.PendingPay.load(this)?.takeIf { it.splitGroup.isNotEmpty() } ?: return
         if (txn.amount != pay.amount || txn.at < pay.at - 60_000L) return
+        // Only when this debit is clearly the one. If another payment of the same amount could be it, the user is asked instead.
+        val candidates = repository.scanPayCandidates(pay.amount, pay.name, pay.payee, pay.at)
+        if (candidates.singleOrNull()?.id != txn.id) return
         try {
             com.runway.app.online.Splits.recordPayment(pay.splitGroup, pay.fromMember, pay.toMember, pay.amount, viaUpi = true)
-            repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at)
+            repository.claimScanPay(txn, pay.amount, pay.name, pay.category)
             com.runway.app.pay.PendingPay.clear(this)
         } catch (_: Exception) {
             // Offline: the "Did the payment go through?" question still appears when the user returns.

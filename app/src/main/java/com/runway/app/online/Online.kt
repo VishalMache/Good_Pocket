@@ -64,6 +64,33 @@ object Online {
         store(json)
     }
 
+    /** Emails a link that opens GoPo to choose a new password. */
+    suspend fun requestReset(email: String) {
+        call("POST", "/auth/v1/recover?redirect_to=" + java.net.URLEncoder.encode("gopo://reset", "UTF-8"), JSONObject().put("email", email), null)
+    }
+
+    /** The short-lived token from a reset link, held until the new password is chosen. */
+    private var resetToken: String? = null
+    val resetPending get() = resetToken != null
+
+    fun holdReset(token: String) {
+        resetToken = token
+    }
+
+    /** Sets the new password with the token from the link, then signs in with it. */
+    suspend fun finishReset(newPassword: String) {
+        val token = resetToken ?: throw Failure("This reset link has expired. Ask for a new one.")
+        val user = JSONObject(call("PUT", "/auth/v1/user", JSONObject().put("password", newPassword), token))
+        resetToken = null
+        signIn(user.getString("email"), newPassword)
+    }
+
+    /** Deletes the account and everything online that belongs to it. Money records on the phone are not touched. */
+    suspend fun deleteAccount() {
+        rpc("delete_my_account", JSONObject())
+        signOut()
+    }
+
     fun signOut() {
         prefs.edit().clear().apply()
         email = null

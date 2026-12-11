@@ -43,6 +43,8 @@ data class Txn(
     val auto: Boolean = false,
     /** For money lent: the day it is expected back. For money borrowed: the day it must be paid back. */
     val dueDay: Long? = null,
+    /** Already matched to a payment the user made through Scan & pay, so no other payment claims it. */
+    @ColumnInfo(defaultValue = "0") val scanPaid: Boolean = false,
 ) {
     val date: LocalDate get() = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
     fun toEntry() = Entry(id, type, amount, wallet, date, at, personId, commitmentId, dueDay)
@@ -57,15 +59,21 @@ data class Essential(
     val name: String,
     val amount: Long,
     val frequency: Frequency,
-    /** Sinking funds only: the day the money is needed, and the day setting it aside began. Zero means none. */
+    /**
+     * Sinking funds: the day (as an epoch day) the money is needed. Bills that repeat: the day of the month
+     * they fall due, 1 to 31. Zero means none.
+     */
     @ColumnInfo(defaultValue = "0") val dueDay: Long = 0,
     @ColumnInfo(defaultValue = "0") val startDay: Long = 0,
 ) {
     val isFund get() = frequency == Frequency.GOAL
 
+    /** The day of the month a repeating bill is due, if the user said. */
+    val dueDayOfMonth: Int? get() = if (isFund || frequency != Frequency.MONTHLY) null else dueDay.takeIf { it in 1..31 }?.toInt()
+
     fun toCommitment() = Commitment(
         id, name, amount, frequency,
-        dueOn = dueDay.takeIf { it > 0 }?.let(LocalDate::ofEpochDay),
+        dueOn = dueDay.takeIf { isFund && it > 0 }?.let(LocalDate::ofEpochDay),
         since = startDay.takeIf { it > 0 }?.let(LocalDate::ofEpochDay),
     )
 }
@@ -195,7 +203,7 @@ interface LedgerDao {
     entities = [
         Txn::class, Person::class, Essential::class, Config::class, MerchantRule::class, CaptureRecord::class, Wish::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class RunwayDatabase : RoomDatabase() {
@@ -239,6 +247,13 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         listOf("split_share", "split_expense", "split_settlement", "split_member", "split_group").forEach {
             db.execSQL("DROP TABLE IF EXISTS `$it`")
         }
+    }
+}
+
+/** 0.18 to 0.19. Adds one flag to payments, so recorded money is untouched. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE txn ADD COLUMN scanPaid INTEGER NOT NULL DEFAULT 0")
     }
 }
 

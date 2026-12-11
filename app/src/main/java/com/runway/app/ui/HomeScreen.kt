@@ -1,5 +1,7 @@
 package com.runway.app.ui
 
+import java.time.temporal.ChronoUnit
+import com.runway.core.Bills
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.AlertDialog
@@ -88,6 +90,7 @@ private val longDay = DateTimeFormatter.ofPattern("EEEE, d MMMM")
 fun HomeScreen(
     state: AppState,
     trackingOff: Boolean,
+    trackingOn: Boolean,
     go: (String) -> Unit,
     onJar: (Boolean) -> Unit,
     onNotMonthlyMoney: (Long) -> Unit,
@@ -117,6 +120,30 @@ fun HomeScreen(
                 ) { go("setup?mode=PAYDAY") },
             )
         }
+        // Bills first: a missed bill costs more than a late question.
+        val soon = Bills.within(state.bills, state.today, 7)
+        if (soon.isNotEmpty()) {
+            val short = Bills.shortfall(soon, snapshot.bank + snapshot.cash)
+            val first = soon.first()
+            val inDays = ChronoUnit.DAYS.between(state.today, first.date).toInt()
+            if (short > 0) {
+                add(
+                    Prompt(
+                        "bills-short", "Bills due this week may not be covered",
+                        "${Money.format(short)} short for ${soon.joinToString { it.name }}. Check your balances, or add the money that's coming.",
+                        "Check balances",
+                    ) { go("checkin") },
+                )
+            } else if (inDays <= 2) {
+                val whenText = when (inDays) { 0 -> "today"; 1 -> "tomorrow"; else -> "in $inDays days" }
+                add(
+                    Prompt(
+                        "bill-${first.id}", "${first.name} ${Money.format(first.amount)} is due $whenText",
+                        "It's already set aside. Record it once it's paid.", "I've paid it",
+                    ) { go("add?type=EXPENSE&essentialId=${first.id}&amount=${first.amount}") },
+                )
+            }
+        }
         val pending = state.review.size
         if (pending > 0) {
             add(
@@ -142,6 +169,21 @@ fun HomeScreen(
         }
         if (state.checkInDue) {
             add(Prompt("checkin", "Weekly money check", "Two numbers keep your daily limit honest.", "Update balances") { go("checkin") })
+        }
+        val lastNoticed = state.lastNoticed
+        if (trackingOn && lastNoticed != null) {
+            val quiet = ChronoUnit.DAYS.between(lastNoticed.date, state.today).toInt()
+            val addedByHand = state.txns.any { !it.auto && it.type == TxnType.EXPENSE && it.at > lastNoticed.at }
+            // Spending is being typed in while no payment has been noticed for days: alerts have probably stopped.
+            if (quiet >= 3 && addedByHand) {
+                add(
+                    Prompt(
+                        "quiet", "No payment noticed for $quiet days",
+                        "Alerts may be blocked, so your number could look safer than it is. Check tracking and your balances.",
+                        "Check tracking",
+                    ) { go("tracking") },
+                )
+            }
         }
         if (trackingOff) {
             add(Prompt("tracking", "Track payments automatically", "Turn it on once. Nothing leaves your phone.", "Turn it on") { go("tracking") })
@@ -181,6 +223,8 @@ fun HomeScreen(
         if (!state.runwayMode) item(key = "jar") { LeftoverJar(state, snapshot, go, onJar) }
 
         item(key = "week") { WeekSection(state, go) }
+
+        if (state.projection?.perDay?.let { it > 0 } == true) item(key = "forecast") { ForecastCard(state) }
 
         item(key = "money") { MoneySection(snapshot, state.runwayMode, go) }
 
@@ -356,8 +400,8 @@ private fun QuickActions(go: (String) -> Unit) {
         Row(Modifier.fillMaxWidth().group().padding(4.dp).height(IntrinsicSize.Max)) {
             val each = Modifier.weight(1f).fillMaxHeight()
             ActionTile(Ic.ArrowDownward, "Money in", each) { go("add?type=INCOME") }
+            ActionTile(Ic.CheckCircle, "Can I afford?", each) { go("afford") }
             ActionTile(Ic.VolunteerActivism, "Lent", each) { go("add?type=LEND") }
-            ActionTile(Ic.Undo, "Got back", each) { go("add?type=REPAYMENT") }
             ActionTile(Ic.Group, "Split a bill", each) { go("split") }
         }
     }
@@ -699,16 +743,55 @@ private fun MonthCategories(state: AppState) {
     }
 }
 
+/** Where free money stands on payday if the recent pace holds, and when it runs out if it won't. */
+@Composable
+private fun ForecastCard(state: AppState) {
+    val p = state.projection ?: return
+    val snapshot = state.snapshot ?: return
+    val short = p.endBalance < 0
+    val out = p.runsOutOn
+    Section("If you keep this pace") {
+        Column(Modifier.padding(vertical = 10.dp)) {
+            if (short && out != null) {
+                val early = ChronoUnit.DAYS.between(out, state.today.plusDays(p.daysLeft.toLong())).toInt().coerceAtLeast(1)
+                Text(
+                    "Runs out ${dayInSentence(out, state.today)}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = pocket.negative,
+                )
+                Muted("$early ${if (early == 1) "day" else "days"} before your money arrives")
+                val until = ChronoUnit.DAYS.between(state.today, out).toInt().coerceIn(0, p.daysLeft)
+                Bar(until.toLong(), p.daysLeft.toLong(), Modifier.padding(top = 12.dp, bottom = 8.dp), color = pocket.negative, height = 4.dp)
+            } else {
+                Text(Money.format(p.endBalance), style = MaterialTheme.typography.titleLarge, color = pocket.positive)
+                Muted("left to spend when your money arrives, ${state.daysLabel} from now")
+            }
+            val lasts = snapshot.safeToSpend.coerceAtLeast(0) / p.daysLeft
+            Muted(
+                "You've been spending about ${Money.format(p.perDay)} a day." +
+                    if (short) " Keeping to ${Money.format(lasts)} a day would last to payday." else "",
+                Modifier.padding(top = if (short) 0.dp else 8.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun Essentials(state: AppState, snapshot: Snapshot, go: (String) -> Unit) {
     Section("Essentials", action = "Edit", onAction = { go("setup?mode=EDIT") }) {
         var shown = 0
         snapshot.essentials.forEach { status ->
-            val name = state.essentials.firstOrNull { it.id == status.id }?.name ?: return@forEach
+            val item = state.essentials.firstOrNull { it.id == status.id } ?: return@forEach
+            val name = item.name
             shown++
             Column(Modifier.padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth()) {
-                    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.bodyLarge)
+                        item.dueDayOfMonth?.takeIf { status.paid < status.total }?.let {
+                            Muted("Due ${Bills.nextDue(it, state.today).format(DateTimeFormatter.ofPattern("d MMM"))}")
+                        }
+                    }
                     Muted("${Money.format(status.paid)} of ${Money.format(status.total)}")
                 }
                 Bar(status.paid, status.total, Modifier.padding(top = 8.dp))

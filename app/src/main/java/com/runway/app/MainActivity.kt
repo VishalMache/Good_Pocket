@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         Appearance.load(this)
         com.runway.app.online.Online.load(this)
-        if (savedInstanceState == null) requestedRoute = intent.getStringExtra(EXTRA_ROUTE)
+        if (savedInstanceState == null) requestedRoute = routeOf(intent)
         setContent {
             RunwayTheme {
                 // Status bar icons and the window behind follow the app's theme, not only the phone's.
@@ -47,7 +47,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        requestedRoute = intent.getStringExtra(EXTRA_ROUTE)
+        requestedRoute = routeOf(intent)
+    }
+
+    /**
+     * The screen an intent asks for. A password reset link ends here as gopo://reset#access_token=...:
+     * the tokens are kept for the new-password screen and never put in a route.
+     */
+    private fun routeOf(intent: Intent): String? {
+        val link = intent.data
+        if (link?.scheme == "gopo" && link.host == "reset") {
+            val parts = link.fragment.orEmpty().split('&').mapNotNull { it.split('=', limit = 2).takeIf { p -> p.size == 2 } }
+                .associate { it[0] to android.net.Uri.decode(it[1]) }
+            val token = parts["access_token"]
+            if (token != null) {
+                com.runway.app.online.Online.holdReset(token)
+                return "newpassword"
+            }
+        }
+        return intent.getStringExtra(EXTRA_ROUTE)
     }
 
     companion object {

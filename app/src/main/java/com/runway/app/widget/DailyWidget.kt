@@ -1,5 +1,6 @@
 package com.runway.app.widget
 
+import androidx.glance.layout.Row
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.collectAsState
@@ -86,6 +87,25 @@ class DailyWidget : GlanceAppWidget() {
                         )
                         Text("${state.daysLabel} to go", style = muted)
                         Spacer(GlanceModifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            listOf(10000L, 50000L, 100000L).forEach { amt ->
+                                val fits = amt <= snapshot.leftToday
+                                Text(
+                                    (if (fits) "✓ " else "✕ ") + Money.format(amt),
+                                    style = TextStyle(
+                                        color = if (fits) GlanceTheme.colors.primary else GlanceTheme.colors.error,
+                                        fontSize = 12.sp,
+                                    ),
+                                    modifier = GlanceModifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .clickable(open("afford?amount=$amt")),
+                                )
+                            }
+                        }
+                        Text(
+                            "Can I afford?",
+                            style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                            modifier = GlanceModifier.padding(bottom = 6.dp).clickable(open("afford")),
+                        )
                         Text(
                             "+ Add spend",
                             style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontSize = 13.sp, fontWeight = FontWeight.Medium),

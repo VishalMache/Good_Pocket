@@ -1,5 +1,8 @@
 package com.runway.app.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.runway.core.Money
+import com.runway.app.data.Txn
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -60,6 +63,7 @@ private fun Context.appInfo() =
 @Composable
 fun TrackingScreen(
     access: Access,
+    lastNoticed: Txn?,
     askNotifications: () -> Unit,
     go: (String) -> Unit,
     onBack: () -> Unit,
@@ -82,10 +86,37 @@ fun TrackingScreen(
                     done.toLong(), steps.size.toLong(), Modifier.padding(vertical = 10.dp),
                 )
                 Text(
-                    "GoPo reads payment and bank messages as they arrive. It has no internet access, so nothing can leave your phone.",
+                    "GoPo reads payment and bank messages as they arrive. What it reads is worked out on your phone and stays there.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+            if (access.trackingSupported && access.tracking) {
+                Panel {
+                    Text("Last payment noticed", style = MaterialTheme.typography.titleMedium)
+                    if (lastNoticed == null) {
+                        Muted("None yet. If you've paid by UPI since switching this on and nothing shows, check the steps below.")
+                    } else {
+                        val ago = java.time.Duration.between(java.time.Instant.ofEpochMilli(lastNoticed.at), java.time.Instant.now())
+                        Text(
+                            "${Money.format(lastNoticed.amount)} · ${lastNoticed.merchantName ?: "Payment"}",
+                            Modifier.padding(top = 4.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Muted(
+                            when {
+                                ago.toMinutes() < 2 -> "Just now"
+                                ago.toHours() < 1 -> "${ago.toMinutes()} minutes ago"
+                                ago.toDays() < 1 -> "${ago.toHours()} hours ago"
+                                else -> "${ago.toDays()} days ago"
+                            },
+                        )
+                    }
+                    Muted(
+                        "A payment GoPo misses makes your number look safer than it is. If alerts stop, check balances on the Home screen.",
+                        Modifier.padding(top = 8.dp),
+                    )
+                }
             }
             if (!access.trackingSupported) {
                 Panel { Text("This copy of GoPo was built without automatic tracking. Install the full version to use it.") }
@@ -120,6 +151,15 @@ fun TrackingScreen(
             }
             Panel {
                 MenuRow(Ic.NotificationsActive, "Apps GoPo reads", "Add your bank's app") { go("sources") }
+            }
+            Section("What stays on your phone, and what leaves it") {
+                Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Stays on your phone, always", style = MaterialTheme.typography.titleSmall)
+                    Muted("Your payments, balances, goals and people. The messages GoPo reads are used to record a payment and then dropped. Anything that mentions an OTP, PIN or password is ignored. Pictures from the camera are never saved.")
+                    Text("Leaves your phone only if you sign in and use these", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 4.dp))
+                    Muted("Split groups: names, phone numbers, UPI IDs and the bills you add. Live status: the one message you choose. Ask GoPo: totals only, no names or transactions.")
+                    Muted("Without an account nothing is sent anywhere.")
+                }
             }
         }
     }

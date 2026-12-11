@@ -1,5 +1,10 @@
 package com.runway.app.data
 
+import com.runway.core.Projection
+import com.runway.core.PayeeMatch
+import com.runway.core.Forecast
+import com.runway.core.Bills
+import com.runway.core.BillDue
 import androidx.room.withTransaction
 import com.runway.core.Charge
 import com.runway.core.QuickEntry
@@ -49,6 +54,40 @@ data class AppState(
             val available = s.bank + s.cash - s.emergency - s.owing - s.fundsReserved
             return Runway.estimate(txns.map { it.toEntry() }, available, today)
         }
+
+    /** Recent daily spending that is not a bill: the pace the forecast carries forward. */
+    val pace: Long
+        get() {
+            val config = config ?: return 0
+            val from = maxOf(config.toPlan().start, today.minusDays(6))
+            val spent = txns.filter {
+                it.type == TxnType.EXPENSE && it.commitmentId == null && !it.date.isBefore(from) && !it.date.isAfter(today)
+            }.sumOf { it.amount }
+            return Forecast.pace(spent, ChronoUnit.DAYS.between(from, today).toInt() + 1)
+        }
+
+    /** Where free money stands on the next payday if the pace holds. Not offered without a payday. */
+    val projection: Projection?
+        get() {
+            val s = snapshot ?: return null
+            if (runwayMode || s.cycleEnded) return null
+            return Forecast.project(s.safeToSpend, pace, s.spentToday, s.daysLeft, today)
+        }
+
+    /** Bills that repeat monthly with a due day, not yet paid this cycle. */
+    val bills: List<BillDue>
+        get() {
+            val s = snapshot ?: return emptyList()
+            return recurring.mapNotNull { item ->
+                val day = item.dueDayOfMonth ?: return@mapNotNull null
+                val status = s.essentials.firstOrNull { it.id == item.id }
+                val owed = if (status == null) item.amount else (status.total - status.paid)
+                if (owed <= 0) null else BillDue(item.name, owed, Bills.nextDue(day, today), item.id)
+            }.sortedBy { it.date }
+        }
+
+    /** The payment tracking noticed last. */
+    val lastNoticed: Txn? get() = txns.filter { it.auto }.maxByOrNull { it.at }
 
     /** What "a day of spending" means: the daily limit, or the recent pace when there is no payday. */
     val dayWorth: Long get() = runway?.perDay ?: snapshot?.todayAllowance ?: 0
@@ -465,13 +504,26 @@ class Repository(private val db: RunwayDatabase) {
 
     // ---- scan and pay ----
 
-    /** Records a scanned payment, or labels it if tracking already noticed it. */
-    suspend fun completeScanPay(amount: Long, name: String, category: String, since: Long) {
-        val noticed = dao.txnsSince(since - 60_000L)
-            .firstOrNull { it.auto && it.type == TxnType.EXPENSE && it.amount == amount }
+    /**
+     * Payments GoPo noticed that could be the one the user just made, best fit first. One item means GoPo is sure
+     * (it is the only one, or the only one that fits the payee). Several means the user should say which.
+     * An empty list means tracking did not notice it.
+     */
+    suspend fun scanPayCandidates(amount: Long, name: String, payee: String, since: Long): List<Txn> {
+        val pool = dao.txnsSince(since - 60_000L)
+            .filter { it.auto && it.type == TxnType.EXPENSE && it.amount == amount && !it.scanPaid }
+        if (pool.size <= 1) return pool
+        val scored = pool.map { it to PayeeMatch.score(it.merchantKey, it.merchantName, name, payee) }
+        val best = scored.maxOf { it.second }
+        val top = scored.filter { it.second == best }.map { it.first }
+        return if (best > 0 && top.size == 1) top else pool.sortedBy { it.at }
+    }
+
+    /** Records a scanned payment: labels the one tracking noticed, or adds it when tracking missed it. */
+    suspend fun claimScanPay(noticed: Txn?, amount: Long, name: String, category: String) {
         save(
-            noticed?.copy(category = category)
-                ?: Txn(type = TxnType.EXPENSE, amount = amount, category = category, note = name),
+            noticed?.copy(category = category, scanPaid = true, needsReview = false, note = noticed.note.ifBlank { name })
+                ?: Txn(type = TxnType.EXPENSE, amount = amount, category = category, note = name, scanPaid = true),
         )
     }
 

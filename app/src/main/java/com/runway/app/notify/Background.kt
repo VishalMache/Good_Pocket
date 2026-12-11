@@ -1,5 +1,6 @@
 package com.runway.app.notify
 
+import com.runway.core.Bills
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -74,6 +75,15 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             app.notifier.reminder(2, "Has your money arrived?", "Start a new cycle to get a fresh daily number.", "setup?mode=PAYDAY")
         } else if (state.checkInDue) {
             app.notifier.reminder(3, "Weekly money check", "Two numbers keep your daily limit honest.", "checkin")
+        }
+        Bills.within(state.bills, state.today, 2).firstOrNull()?.let { bill ->
+            val short = Bills.shortfall(Bills.within(state.bills, state.today, 2), (state.snapshot?.bank ?: 0) + (state.snapshot?.cash ?: 0))
+            app.notifier.reminder(
+                300 + (bill.id % 100).toInt().coerceAtLeast(0),
+                "${bill.name} ${Money.format(bill.amount)} is due " + if (bill.date == state.today) "today" else "soon",
+                if (short > 0) "You're ${Money.format(short)} short. Check your balances." else "It's already set aside.",
+                "home",
+            )
         }
         state.owed.forEach { (person, amount) ->
             if (state.dueDate(person) == state.today) {

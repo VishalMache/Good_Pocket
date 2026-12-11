@@ -1,5 +1,6 @@
 package com.runway.app.ui
 
+import androidx.compose.material3.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
@@ -93,6 +94,9 @@ fun AccountScreen(onBack: () -> Unit) {
     var password by rememberSaveable { mutableStateOf("") }
     val job = rememberWork()
     val ready = email.contains('@') && password.length >= 8 && !job.busy
+    var forgot by rememberSaveable { mutableStateOf(false) }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
 
     SubScreen("Account", onBack) { modifier ->
         Column(
@@ -115,6 +119,30 @@ fun AccountScreen(onBack: () -> Unit) {
                     Muted(Online.email.orEmpty())
                 }
                 SoftButton("Sign out") { Online.signOut(); com.runway.app.online.Splits.clear() }
+                Problem(job.error)
+                Section("Delete account") {
+                    Muted(
+                        "Removes your account and what you shared online: your place in split groups, your live status and your Ask GoPo count. " +
+                            "Groups carry on for the others, and bills you added stay so their sums still add up. " +
+                            "Money records on this phone are not touched.",
+                        Modifier.padding(vertical = 8.dp),
+                    )
+                    TextButton({ deleting = true }, enabled = !job.busy) {
+                        Text("Delete my account", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (deleting) AlertDialog(
+                    onDismissRequest = { deleting = false },
+                    title = { Text("Delete your account?") },
+                    text = { Text("This can't be undone. You can create a new account later, but your old split groups won't come back.") },
+                    confirmButton = {
+                        TextButton({
+                            deleting = false
+                            job.run { Online.deleteAccount(); com.runway.app.online.Splits.clear(); onBack() }
+                        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = { TextButton({ deleting = false }) { Text("Keep it") } },
+                )
             } else {
                 OutlinedTextField(
                     email, { email = it.trim().take(120) }, Modifier.fillMaxWidth(),
@@ -134,7 +162,56 @@ fun AccountScreen(onBack: () -> Unit) {
                 SoftButton("Create account") {
                     if (ready) job.run { Online.signUp(email, password); onBack() }
                 }
-                Muted("There is no password reset yet, so keep your password safe.")
+                TextButton({ forgot = !forgot }) { Text("Forgot your password?") }
+                if (forgot) {
+                    Muted("Enter your email above. We'll send a link; open it on this phone and GoPo will ask for a new password.")
+                    SoftButton(if (sent) "Send the link again" else "Email me a reset link") {
+                        if (email.contains('@') && !job.busy) job.run { Online.requestReset(email); sent = true }
+                    }
+                    if (sent) Muted("If that email has an account, a link is on its way. Check spam too.")
+                }
+            }
+        }
+    }
+}
+
+/** Opened by the link in a password reset email. */
+@Composable
+fun NewPasswordScreen(go: (String) -> Unit, onBack: () -> Unit) {
+    var password by rememberSaveable { mutableStateOf("") }
+    var again by rememberSaveable { mutableStateOf("") }
+    val job = rememberWork()
+    val ok = password.length >= 8 && password == again && !job.busy
+    SubScreen("New password", onBack) { modifier ->
+        Column(
+            modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (!Online.resetPending) {
+                Panel {
+                    Text("This reset link has expired", style = MaterialTheme.typography.titleSmall)
+                    Muted("Ask for a new one from Account, then Forgot your password.", Modifier.padding(bottom = 8.dp))
+                    SoftButton("Go to Account") { go("account") }
+                }
+                return@Column
+            }
+            Muted("Choose a new password. You'll be signed in with it.")
+            OutlinedTextField(
+                password, { password = it.take(72) }, Modifier.fillMaxWidth(),
+                label = { Text("New password (8 or more characters)") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+            OutlinedTextField(
+                again, { again = it.take(72) }, Modifier.fillMaxWidth(),
+                label = { Text("Type it again") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                isError = again.isNotEmpty() && again != password,
+            )
+            Problem(job.error)
+            PrimaryButton(if (job.busy) "Please wait..." else "Save password", enabled = ok) {
+                job.run { Online.finishReset(password); onBack() }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.runway.app.ui
 
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -306,6 +307,7 @@ private fun Essentials(items: List<Essential>, onChange: (List<Essential>) -> Un
         var name by remember { mutableStateOf(start) }
         var amountText by remember { mutableStateOf("") }
         var frequency by remember { mutableStateOf(Frequency.MONTHLY) }
+        var dayText by remember { mutableStateOf("") }
         val amount = Money.parse(amountText) ?: 0
         AlertDialog(
             onDismissRequest = { adding = null },
@@ -317,13 +319,21 @@ private fun Essentials(items: List<Essential>, onChange: (List<Essential>) -> Un
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Frequency.entries.filter { it != Frequency.GOAL }.forEach { Chip(it.label(), frequency == it) { frequency = it } }
                     }
+                    if (frequency == Frequency.MONTHLY) {
+                        OutlinedTextField(
+                            dayText, { dayText = it.filter(Char::isDigit).take(2) },
+                            label = { Text("Due on day of month (optional)") },
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                            singleLine = true,
+                        )
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
                     {
                         val nextId = minOf(0L, items.minOfOrNull { it.id } ?: 0L) - 1
-                        onChange(items + Essential(nextId, name.trim(), amount, frequency))
+                        onChange(items + Essential(nextId, name.trim(), amount, frequency, dueDay = if (frequency == Frequency.MONTHLY) (dayText.toLongOrNull()?.takeIf { it in 1..31 } ?: 0) else 0))
                         adding = null
                     },
                     enabled = name.isNotBlank() && amount > 0,

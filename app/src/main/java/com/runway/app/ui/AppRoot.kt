@@ -1,5 +1,7 @@
 package com.runway.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -70,7 +72,7 @@ private enum class Tab(val route: String, val label: String) {
 }
 
 private const val MAIN = "main"
-private const val ADD = "add?type={type}&txnId={txnId}&personId={personId}&wishId={wishId}&essentialId={essentialId}&listen={listen}"
+private const val ADD = "add?type={type}&txnId={txnId}&personId={personId}&wishId={wishId}&essentialId={essentialId}&listen={listen}&amount={amount}"
 
 @Composable
 fun AppRoot(app: RunwayApp, requestedRoute: String?, onRouteHandled: () -> Unit) {
@@ -202,6 +204,23 @@ private fun Routes(
         pending = PendingPay.load(context)
         onPauseOrDispose {}
     }
+    // More than one noticed payment fits the one just made: the user says which.
+    var choosing by remember { mutableStateOf<Pair<PendingPay, List<Txn>>?>(null) }
+    suspend fun settle(pay: PendingPay, noticed: Txn?) {
+        repository.claimScanPay(noticed, pay.amount, pay.name, pay.category)
+        if (pay.splitGroup.isNotEmpty()) {
+            try {
+                Splits.recordPayment(pay.splitGroup, pay.fromMember, pay.toMember, pay.amount, viaUpi = true)
+            } catch (e: Exception) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context, "Paid, but the group wasn't updated. Open it, tap Settle up and choose Paid another way.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+    }
     pending?.let { pay ->
         fun finish() {
             PendingPay.clear(context)
@@ -215,25 +234,38 @@ private fun Routes(
                 TextButton({
                     // A matching debit may have settled the group while this question was open: then there is nothing left to record.
                     val open = PendingPay.load(context)?.at == pay.at
-                    if (open) act {
-                        repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at)
-                        if (pay.splitGroup.isNotEmpty()) {
-                            try {
-                                Splits.recordPayment(pay.splitGroup, pay.fromMember, pay.toMember, pay.amount, viaUpi = true)
-                            } catch (e: Exception) {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                    android.widget.Toast.makeText(
-                                        context, "Paid, but the group wasn't updated. Open it, tap Settle up and choose Paid another way.",
-                                        android.widget.Toast.LENGTH_LONG,
-                                    ).show()
-                                }
-                            }
-                        }
-                    }
                     finish()
+                    if (open) act {
+                        val found = repository.scanPayCandidates(pay.amount, pay.name, pay.payee, pay.at)
+                        if (found.size <= 1) settle(pay, found.firstOrNull()) else choosing = pay to found
+                    }
                 }) { Text("Yes, I paid") }
             },
             dismissButton = { TextButton({ finish() }) { Text("No") } },
+        )
+    }
+    choosing?.let { (pay, found) ->
+        val clock = remember { java.time.format.DateTimeFormatter.ofPattern("h:mm a") }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Which payment was it?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("You paid ${Money.format(pay.amount)} to ${pay.name}. GoPo noticed ${found.size} payments of that amount.")
+                    found.forEach { txn ->
+                        val at = java.time.Instant.ofEpochMilli(txn.at).atZone(java.time.ZoneId.systemDefault()).format(clock)
+                        TextButton({
+                            choosing = null
+                            act { settle(pay, txn) }
+                        }) { Text("$at · ${txn.merchantName ?: "Payment"}") }
+                    }
+                    TextButton({
+                        choosing = null
+                        act { settle(pay, null) }
+                    }) { Text("None of these, add it as new") }
+                }
+            },
+            confirmButton = {},
         )
     }
 
@@ -276,6 +308,7 @@ private fun Routes(
                 navArgument("wishId") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("essentialId") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("listen") { type = NavType.BoolType; defaultValue = false },
+                navArgument("amount") { type = NavType.LongType; defaultValue = 0L },
             ),
         ) { entry ->
             val state = latestState.value
@@ -293,7 +326,7 @@ private fun Routes(
                     existing = existing,
                     startType = TxnType.valueOf(args?.getString("type") ?: TxnType.EXPENSE.name),
                     startPerson = args?.getLong("personId")?.takeIf { it > 0 },
-                    startAmount = wish?.price ?: 0,
+                    startAmount = wish?.price ?: args?.getLong("amount") ?: 0,
                     startNote = wish?.name.orEmpty(),
                     startCategory = if (wish != null) "Shopping" else null,
                     startEssential = args?.getLong("essentialId") ?: 0L,
@@ -321,6 +354,15 @@ private fun Routes(
         }
 
         // Typing or saying an entry is now part of the Add screen.
+        composable(
+            "afford?amount={amount}",
+            arguments = listOf(navArgument("amount") { type = NavType.LongType; defaultValue = 0L }),
+        ) { entry ->
+            AffordScreen(latestState.value, entry.arguments?.getLong("amount") ?: 0L, ::go, ::back)
+        }
+
+        composable("newpassword") { NewPasswordScreen(::go, ::back) }
+
         composable("quick") {
             LaunchedEffect(Unit) {
                 nav.popBackStack()
@@ -455,7 +497,7 @@ private fun Routes(
                 onBack = ::back,
             )
         }
-        composable("tracking") { TrackingScreen(latestAccess.value, ::askNotifications, ::go, ::back) }
+        composable("tracking") { TrackingScreen(latestAccess.value, latestState.value.lastNoticed, ::askNotifications, ::go, ::back) }
         composable("sources") { SourcesScreen(app.sources, added.value, ::back) }
         composable("payees") { PayeesScreen(rules.value, { act { repository.forgetRule(it) } }, ::back) }
         composable("unread") { UnreadScreen(unread.value, { act { repository.clearUnread() } }, ::back) }
@@ -523,6 +565,7 @@ private fun MainTabs(
                     Tab.HOME -> HomeScreen(
                         state,
                         trackingOff = access.trackingSupported && !access.tracking,
+                        trackingOn = access.trackingSupported && access.tracking,
                         go = go,
                         onJar = onJar,
                         onNotMonthlyMoney = onNotMonthlyMoney,
