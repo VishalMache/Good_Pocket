@@ -35,6 +35,7 @@ data class SExpense(
     val category: String,
     val mode: String,
     val at: Long,
+    val createdBy: String? = null,
 )
 
 data class SShare(val expenseId: String, val memberId: String, val amount: Long)
@@ -68,7 +69,13 @@ class GroupView(
             payments.map { Settlement(it.from, it.to, it.amount) },
         )
     }
-    val transfers: List<Transfer> by lazy { Split.simplify(balances) }
+    /** Person-to-person, so each payment goes to someone who actually paid for you. */
+    val transfers: List<Transfer> by lazy {
+        Split.pairwise(
+            expenses.map { e -> Bill(e.paidBy, e.amount, shares[e.id].orEmpty().associate { it.memberId to it.amount }) },
+            payments.map { Settlement(it.from, it.to, it.amount) },
+        )
+    }
 
     /** Positive: you get money back. Negative: you owe. */
     val mine: Long get() = me?.let { balances[it.id] } ?: 0
@@ -131,6 +138,7 @@ object Splits {
                 SExpense(
                     it.getString("id"), it.getString("group_id"), it.getString("what"), it.getLong("amount"),
                     it.getString("paid_by"), it.getString("category"), it.getString("mode"), time(it.getString("spent_at")),
+                    it.text("created_by"),
                 )
             }
             val shares = Online.rows("split_shares?select=*").objects()

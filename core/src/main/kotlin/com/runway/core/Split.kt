@@ -32,6 +32,26 @@ object Split {
         return net
     }
 
+    /**
+     * Who owes whom, person by person: what [a] owes [b] for bills [b] paid, less what [b] owes [a] for bills [a] paid,
+     * less payments already made between them. Nobody is asked to pay someone who didn't pay for them.
+     */
+    fun pairwise(bills: List<Bill>, settlements: List<Settlement>): List<Transfer> {
+        val owed = mutableMapOf<Pair<String, String>, Long>()
+        for (bill in bills) bill.shares.forEach { (id, part) ->
+            if (id != bill.paidBy) owed.merge(id to bill.paidBy, part, Long::plus)
+        }
+        for (s in settlements) owed.merge(s.from to s.to, -s.amount, Long::plus)
+        return owed.keys.filter { (a, b) -> a < b || (b to a) !in owed }.mapNotNull { (a, b) ->
+            val net = (owed[a to b] ?: 0L) - (owed[b to a] ?: 0L)
+            when {
+                net > 0 -> Transfer(a, b, net)
+                net < 0 -> Transfer(b, a, -net)
+                else -> null
+            }
+        }.sortedWith(compareBy({ it.from }, { it.to }))
+    }
+
     /** The fewest simple payments that settle everyone: the biggest debtor pays the biggest creditor. */
     fun simplify(balances: Map<String, Long>): List<Transfer> {
         val net = balances.toMutableMap()
