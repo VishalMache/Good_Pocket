@@ -6,7 +6,7 @@ GoPo is built for people in India who live on a monthly allowance, a salary or i
 
 Your money records stay on your phone. The internet is used only for features that need other people (split groups, live status, the companion), and only after you sign in.
 
-> Package: `com.runway.app` · Version: 0.18.0 · Android 8.0+ (API 26) · Kotlin, Jetpack Compose, Room, Supabase
+> Package: `com.runway.app` · Version: 0.19.0 · Android 8.0+ (API 26) · Kotlin, Jetpack Compose, Room, Supabase
 
 ---
 
@@ -28,7 +28,9 @@ Your money records stay on your phone. The internet is used only for features th
 ## What it does
 
 ### Know where you stand
-- **Daily number.** Money you can spend today after essentials, savings and reserves are set aside. Shown on the home screen and in a home-screen widget.
+- **Daily number.** Money you can spend today after essentials, savings and reserves are set aside. Shown on the home screen as a fuel-style gauge with a marker for how far through the day you are ("On pace" or "Spending fast"), and in a home-screen widget.
+- **Home at a glance.** A one-line balance (tap to hide amounts), a 7-day spending chart against your daily limit, this month's spending by category, and money between friends.
+- **Leftover jar.** Unspent daily money can be collected in a jar instead of raising later days, with progress towards a goal. You can put it back into spending at any time.
 - **Two modes.** A *fixed payday* mode (a cycle that ends when your money arrives) and a *runway* mode for people with no fixed payday, which shows how many days your money will last at your recent pace.
 - **Essentials.** Rent, subscriptions and bills are reserved up front, so the daily number is honest. Repeating payments are spotted and offered as essentials.
 - **Goals and savings.** A saving goal that grows when you spend under the daily limit, plus sinking funds (money set aside gradually towards a date).
@@ -38,12 +40,13 @@ Your money records stay on your phone. The internet is used only for features th
 
 ### Track without typing
 - **Automatic capture.** Reads payment and bank notifications from UPI and banking apps on the phone, ignores everything else, and de-duplicates the same payment reported by several apps. New payments land in a short "to confirm" list, one tap each.
-- **Quick entry.** Type or dictate phrases such as `40 chai` or `lent 500 to Rahul`.
+- **One Add screen.** One field takes an amount, or words typed or spoken: `40 chai cash`, `lent 500 to Rahul`. It fills in the type, category, wallet, person and note as you go, and several entries (`40 chai, 60 auto`) are checked and saved together.
+- **Activity calendar.** Switch the activity list to a month calendar showing each day's spending and days money came in.
 - **Bank statement import.** Bring in rows from a statement file.
 - **Lending ledger.** Track money you lent, repayments, and how quickly each friend usually pays back.
 
 ### Pay
-- **Scan and pay.** Scan a shop's UPI QR code. GoPo shows what the payment costs you in days of spending and when your money would run out, then opens your UPI app. When you come back it asks whether the payment went through and records it.
+- **Scan and pay.** A scan button sits in the middle of the tab bar. The scanner (Google ML Kit, from Play services) zooms in on small codes by itself, focuses on tap, has a torch, and can read a QR from a photo. GoPo shows what the payment costs you in days of spending and when your money would run out, then opens the UPI app you used last, straight to the payment. When you come back it asks whether the payment went through and records it.
 - **Payment reminders.** Send a friend a UPI payment link or QR to collect what they owe you.
 
 ### Split with friends
@@ -54,7 +57,7 @@ Shared groups with invite codes, bills split equally or by exact amounts, and se
 - **Companion.** Ask plain questions about your own spending. The app sends only totals it calculated itself, never transactions or names, and the server limits questions per day.
 
 ### Look and feel
-Material 3, light and dark themes you can switch in the app, rupee-first formatting, and a home-screen widget.
+Material 3, light and dark themes you can switch in the app, rupee-first formatting, and a home-screen widget. The app was renamed from Tuckday to GoPo; the package id `com.runway.app` is unchanged so existing installs update in place.
 
 ---
 
@@ -180,7 +183,8 @@ The app works fully offline for personal tracking. Split groups, live status and
 1. **Create a Supabase project.** Put its URL and publishable key in `Online.kt` (`BASE` and `KEY` in `app/src/main/java/com/runway/app/online/Online.kt`).
 2. **Run the SQL.** In the SQL editor, run [`backend/schema.sql`](backend/schema.sql), then any files in [`backend/migrations`](backend/migrations) you haven't applied, in numeric order. Every file is written to be safe to run twice.
 3. **Sign-in.** The app signs in with email and password. Turn off email confirmation in Supabase Auth settings, because the app does not handle the confirmation step.
-4. **Companion (optional).** Deploy [`backend/functions/companion`](backend/functions/companion) as an edge function and set the secret `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`). The function limits each person to 20 questions a day.
+4. **Run migrations in order**, including `004_bill_owner_only.sql`, which makes the database (not just the app) refuse edits and deletes of a bill by anyone but its author.
+5. **Companion (optional).** Deploy [`backend/functions/companion`](backend/functions/companion) as an edge function and set the secret `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`). The function limits each person to 20 questions a day.
 
 ---
 
@@ -201,6 +205,8 @@ Tests live in [`core/src/test`](core/src/test/kotlin/com/runway/core). Anything 
 - **UPI apps may refuse payment links to people.** See [Paying with UPI](#split-groups). GoPo can't confirm a payment itself. It relies on the debit notification or on you.
 - **Automatic settle-up matches on amount and time.** Two identical debits within an hour could settle the wrong one.
 - **Notification access** needs a manual switch in Android settings, and some phones stop background apps to save battery.
+- **GoPo can't pay for you.** Only NPCI-approved UPI apps can take your UPI PIN, so a payment always finishes in your UPI app. GoPo gets you there in one tap.
+- **Scanning needs Google Play services.** The QR model comes from Play services, which keeps the app small.
 - **Android only.** There is no iOS app.
 - **Not a bank or a payment app.** GoPo never holds or moves money. Payments go through your own UPI app.
 

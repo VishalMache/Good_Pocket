@@ -213,7 +213,9 @@ private fun Routes(
             text = { Text("${Money.format(pay.amount)} to ${pay.name}") },
             confirmButton = {
                 TextButton({
-                    act {
+                    // A matching debit may have settled the group while this question was open: then there is nothing left to record.
+                    val open = PendingPay.load(context)?.at == pay.at
+                    if (open) act {
                         repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at)
                         if (pay.splitGroup.isNotEmpty()) {
                             try {

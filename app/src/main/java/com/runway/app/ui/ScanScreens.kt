@@ -287,6 +287,15 @@ class UpiApp(val pkg: String, val label: String, val icon: ImageBitmap)
 private const val PAY_PREFS = "pay"
 private const val LAST_APP = "upiApp"
 
+/** The UPI app used last, if it is still installed, otherwise the first one. */
+fun lastUpiApp(context: Context, apps: List<UpiApp>): String? =
+    context.getSharedPreferences(PAY_PREFS, Context.MODE_PRIVATE).getString(LAST_APP, null)
+        ?.takeIf { pkg -> apps.any { it.pkg == pkg } } ?: apps.firstOrNull()?.pkg
+
+fun rememberUpiApp(context: Context, pkg: String) {
+    context.getSharedPreferences(PAY_PREFS, Context.MODE_PRIVATE).edit().putString(LAST_APP, pkg).apply()
+}
+
 fun upiApps(context: Context): List<UpiApp> {
     val pm = context.packageManager
     return runCatching {
@@ -307,11 +316,8 @@ fun upiApps(context: Context): List<UpiApp> {
 fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: () -> Unit) {
     val context = LocalContext.current
     val config = state.config ?: return
-    val prefs = remember { context.getSharedPreferences(PAY_PREFS, Context.MODE_PRIVATE) }
     val apps = remember { upiApps(context) }
-    var chosen by rememberSaveable {
-        mutableStateOf(prefs.getString(LAST_APP, null)?.takeIf { pkg -> apps.any { it.pkg == pkg } } ?: apps.firstOrNull()?.pkg)
-    }
+    var chosen by rememberSaveable { mutableStateOf(lastUpiApp(context, apps)) }
     var amountText by rememberSaveable { mutableStateOf(link.amount?.let(Money::plain).orEmpty()) }
     var category by rememberSaveable { mutableStateOf("Food") }
     val amount = link.amount ?: Money.parse(amountText) ?: 0
@@ -401,7 +407,7 @@ fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: 
             }
             PrimaryButton(label, Modifier.padding(horizontal = Margin, vertical = 12.dp), enabled = amount > 0) {
                 remember()
-                app?.let { prefs.edit().putString(LAST_APP, it.pkg).apply() }
+                app?.let { rememberUpiApp(context, it.pkg) }
                 if (open(context, link.payUri(amount), app?.pkg)) onHandedOver() else PendingPay.clear(context)
             }
         }

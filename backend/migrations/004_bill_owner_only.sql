@@ -1,8 +1,10 @@
--- Only the person who added a bill can change or delete it. Safe to run twice.
+-- Only the person who added a bill can change or delete it. A bill with no recorded author stays open to the group.
+-- Safe to run twice.
 create or replace function public.delete_split_expense(expense uuid)
 returns void language plpgsql security definer set search_path = public as $$
 begin
-  delete from split_expenses x where x.id = expense and is_split_member(x.group_id) and x.created_by = auth.uid();
+  delete from split_expenses x where x.id = expense and is_split_member(x.group_id)
+    and (x.created_by = auth.uid() or x.created_by is null);
   if not found then raise exception 'only the person who added this bill can delete it'; end if;
 end $$;
 
@@ -29,7 +31,8 @@ begin
       values (g, trim(what_for), amt, payer, left(coalesce(cat, 'Other'), 20), coalesce(split_mode, 'EQUAL'), auth.uid()) returning id into e;
   else
     update split_expenses set what = trim(what_for), amount = amt, paid_by = payer, category = left(coalesce(cat, 'Other'), 20),
-      mode = coalesce(split_mode, 'EQUAL') where id = e and group_id = g and created_by = auth.uid();
+      mode = coalesce(split_mode, 'EQUAL') where id = e and group_id = g
+      and (created_by = auth.uid() or created_by is null);
     if not found then raise exception 'only the person who added this bill can edit it'; end if;
     delete from split_shares where expense_id = e;
   end if;

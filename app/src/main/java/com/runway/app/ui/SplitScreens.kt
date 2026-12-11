@@ -864,7 +864,7 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
     val iGet = to == me?.id
 
     val apps = remember { upiApps(context) }
-    var appPkg by rememberSaveable { mutableStateOf(apps.firstOrNull()?.pkg) }
+    var appPkg by rememberSaveable { mutableStateOf(lastUpiApp(context, apps)) }
     fun pick(f: String, t: String) {
         from = f
         to = t
@@ -945,6 +945,7 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
                                 PendingPay.save(context, PendingPay(amount, payee.name, upi.trim(), "Other", System.currentTimeMillis(), view.group.id, from, to))
                                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("UPI ID", upi.trim()))
                                 Toast.makeText(context, "UPI ID copied. Pay ${Money.format(amount)} in your UPI app.", Toast.LENGTH_LONG).show()
+                                appPkg?.let { rememberUpiApp(context, it) }
                                 val launch = appPkg?.let { context.packageManager.getLaunchIntentForPackage(it) }
                                 if (launch != null) context.startActivity(launch)
                                 onBack()
