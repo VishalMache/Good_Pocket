@@ -82,16 +82,16 @@ fun TrackingScreen(
                     done.toLong(), steps.size.toLong(), Modifier.padding(vertical = 10.dp),
                 )
                 Text(
-                    "Tuckday reads payment and bank messages as they arrive. It has no internet access, so nothing can leave your phone.",
+                    "GoPo reads payment and bank messages as they arrive. It has no internet access, so nothing can leave your phone.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
             if (!access.trackingSupported) {
-                Panel { Text("This copy of Tuckday was built without automatic tracking. Install the full version to use it.") }
+                Panel { Text("This copy of GoPo was built without automatic tracking. Install the full version to use it.") }
             } else {
                 Step(Ic.NotificationsActive, "Read payment messages", access.tracking) {
-                    Muted("Find Tuckday in the list and allow it.")
+                    Muted("Find GoPo in the list and allow it.")
                     Button({ context.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) { Text("Open the list") }
                     if (!access.tracking) {
                         Muted("Switch greyed out? Tap it once, then open App info, tap ⋮ and choose “Allow restricted settings”.")
@@ -113,13 +113,13 @@ fun TrackingScreen(
                     val manager = AppWidgetManager.getInstance(context)
                     val widget = ComponentName(context, DailyWidgetReceiver::class.java)
                     if (!manager.isRequestPinAppWidgetSupported || !manager.requestPinAppWidget(widget, null, null)) {
-                        Toast.makeText(context, "Long-press your home screen, then Widgets, then Tuckday.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Long-press your home screen, then Widgets, then GoPo.", Toast.LENGTH_LONG).show()
                     }
                 }) { Text("Add widget") }
-                Muted("Nothing happened? Long-press your home screen → Widgets → Tuckday.")
+                Muted("Nothing happened? Long-press your home screen → Widgets → GoPo.")
             }
             Panel {
-                MenuRow(Ic.NotificationsActive, "Apps Tuckday reads", "Add your bank's app") { go("sources") }
+                MenuRow(Ic.NotificationsActive, "Apps GoPo reads", "Add your bank's app") { go("sources") }
             }
         }
     }

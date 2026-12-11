@@ -1,4 +1,4 @@
-// Tuckday companion. The app sends a summary it worked out itself plus a question.
+// GoPo companion. The app sends a summary it worked out itself plus a question.
 // This function only asks the model to explain those facts. It never sees transactions or names.
 // Secrets (set in Supabase, never in the app): OPENROUTER_API_KEY, optional OPENROUTER_MODEL.
 
@@ -6,7 +6,7 @@ const DAILY_LIMIT = 20;
 const MAX_QUESTION = 300;
 const MAX_SUMMARY = 4000;
 
-const SYSTEM = `You are the companion inside Tuckday, a personal money app used in India. Amounts are in rupees.
+const SYSTEM = `You are the companion inside GoPo, a personal money app used in India. Amounts are in rupees.
 You are given a SUMMARY of the person's money that the app has already calculated, and a QUESTION.
 Rules:
 - Use only the numbers in the summary. Never calculate a new figure beyond simple comparisons of numbers already given. If the summary does not contain what is needed, say so.
@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
 
   const answer = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "Tuckday" },
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "X-Title": "GoPo" },
     body: JSON.stringify({
       model: Deno.env.get("OPENROUTER_MODEL") ?? "openai/gpt-4o-mini",
       max_tokens: 300,

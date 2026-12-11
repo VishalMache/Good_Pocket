@@ -102,7 +102,12 @@ fun FriendsScreen(state: AppState, go: (String) -> Unit, modifier: Modifier = Mo
                 }
             }
         }
-        item(key = "borrowed") { SoftButton("I borrowed money") { go("add?type=BORROW") } }
+        item(key = "lend-borrow") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton("Lend money", Modifier.weight(1f)) { go("add?type=LEND") }
+                SoftButton("Borrow money", Modifier.weight(1f).height(52.dp)) { go("add?type=BORROW") }
+            }
+        }
         item(key = "kitty") { Panel { MenuRow(Ic.Group, "Split bills", "Groups for your flat, trips and dinners. Settle with UPI") { go("split") } } }
         if (state.people.isEmpty()) item(key = "empty") {
             EmptyState(Ic.Group, "Nothing lent or borrowed", "Tap Lend money and it shows up here until it's repaid.")
@@ -195,7 +200,7 @@ fun FriendScreen(
             }
             if (owing != null) item(key = "payback") {
                 Tiles {
-                    ActionTile(Ic.Redo, "I paid back", it) { go("add?type=PAYBACK&personId=$personId") }
+                    ActionTile(Ic.Redo, "Pay back", it) { go("add?type=PAYBACK&personId=$personId") }
                     ActionTile(Ic.Handshake, "Borrow more", it) { go("add?type=BORROW&personId=$personId") }
                     ActionTile(Ic.CalendarMonth, "Change date", it) { picking = TxnType.BORROW }
                 }

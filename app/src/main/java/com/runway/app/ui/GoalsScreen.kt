@@ -92,7 +92,7 @@ fun GoalsScreen(
         if (state.funds.isEmpty()) item(key = "funds-empty") {
             Panel {
                 Text("Save a little each day for something big: a trip home, exam fees, a yearly recharge.")
-                Muted("Tuckday keeps it out of your daily number, so the day it's due the money is already there.", Modifier.padding(top = 4.dp))
+                Muted("GoPo keeps it out of your daily number, so the day it's due the money is already there.", Modifier.padding(top = 4.dp))
             }
         }
         items(state.funds, key = { "fund-${it.id}" }) { fund ->
@@ -106,7 +106,7 @@ fun GoalsScreen(
             )
         }
         item(key = "funds-add") {
-            SoftButton("+ Add a fund") { creating = true }
+            SoftButton("Add a fund") { creating = true }
         }
 
         item(key = "wish-title") { SectionTitle("Wishlist", Modifier.padding(top = 12.dp)) }
@@ -125,7 +125,7 @@ fun GoalsScreen(
             )
         }
         item(key = "wish-add") {
-            SoftButton("+ Add a wish") { wishing = true }
+            SoftButton("Add a wish") { wishing = true }
         }
     }
 

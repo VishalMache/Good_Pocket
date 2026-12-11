@@ -13,8 +13,8 @@ android {
         applicationId = "com.runway.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.14.0"
+        versionCode = 20
+        versionName = "0.18.0"
     }
 
     buildTypes {
@@ -69,6 +69,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.11.0")
     // QR codes on payment reminders.
     implementation("com.google.zxing:core:3.5.3")
+    // Reads payment QR codes fast, at angles and in poor light. Google Play services supplies the model, so the app stays small.
+    implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1")
     // Camera for scan and pay. The QR itself is read by ZXing, on the phone.
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

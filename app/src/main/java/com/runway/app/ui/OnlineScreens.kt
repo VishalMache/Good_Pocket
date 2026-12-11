@@ -101,12 +101,12 @@ fun AccountScreen(onBack: () -> Unit) {
         ) {
             Section("What goes online") {
                 Muted(
-                    "Tuckday works fully without an account. If you sign in, only these leave your phone, and only when you use them:",
+                    "GoPo works fully without an account. If you sign in, only these leave your phone, and only when you use them:",
                     Modifier.padding(vertical = 8.dp),
                 )
                 Line("Split groups", "names, phones, UPI IDs, bills")
                 Line("Live status", "the message you choose")
-                Line("Ask Tuckday", "totals, no names")
+                Line("Ask GoPo", "totals, no names")
                 Muted("Your transactions, notes and people never leave this phone.", Modifier.padding(vertical = 8.dp))
             }
             if (Online.signedIn) {
@@ -170,20 +170,20 @@ fun LiveStatusScreen(state: AppState, go: (String) -> Unit, onBack: () -> Unit) 
                 }
                 shownCode?.let { code ->
                     Line("Their code", code, strong = true)
-                    SoftButton("Send code", Modifier.padding(vertical = 8.dp)) {
-                        val text = "See how I'm doing in Tuckday. Open Settings, Live status, and enter code $code"
+                    SoftButton("Share code", Modifier.padding(vertical = 8.dp)) {
+                        val text = "See how I'm doing in GoPo. Open Settings, Live status, and enter code $code"
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Send to"))
                     }
-                    SoftButton("Stop sharing", Modifier.padding(bottom = 8.dp)) {
+                    TextButton({
                         job.run { Online.rpc("stop_sharing_status", JSONObject()); shownCode = null; notice = "Sharing stopped. The old code no longer works." }
-                    }
+                    }) { Text("Stop sharing", color = MaterialTheme.colorScheme.error) }
                 }
                 notice?.let { Muted(it, Modifier.padding(bottom = 8.dp)) }
-                Muted("The message updates only when you tap Update.", Modifier.padding(bottom = 8.dp))
+                Muted("The message updates only when you tap Update what they see.", Modifier.padding(bottom = 8.dp))
             }
             Section("See someone else's") {
                 NameField(lookup, { lookup = it.uppercase().take(10) }, "Their code")
-                SoftButton("Look up", Modifier.padding(vertical = 8.dp)) {
+                SoftButton("See status", Modifier.padding(vertical = 8.dp)) {
                     if (lookup.length >= 6 && !job.busy) job.run {
                         val rows = JSONArray(Online.rpc("view_status", JSONObject().put("share_code", lookup)))
                         found = if (rows.length() == 0) "No one is sharing with that code." else {
@@ -231,7 +231,7 @@ fun CompanionScreen(state: AppState, go: (String) -> Unit, onBack: () -> Unit) {
         job.run { answer = Online.ask(q, companionSummary(state)) }
     }
 
-    SubScreen("Ask Tuckday", onBack) { modifier ->
+    SubScreen("Ask GoPo", onBack) { modifier ->
         Column(
             modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Margin, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -240,7 +240,7 @@ fun CompanionScreen(state: AppState, go: (String) -> Unit, onBack: () -> Unit) {
                 SignInFirst(go)
                 return@Column
             }
-            Muted("Tuckday explains your numbers. The app does the maths; the companion only puts it in words.")
+            Muted("GoPo explains your numbers. The app does the maths; the companion only puts it in words.")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("How am I doing this week?", "Where is my money going?", "Why is today's number what it is?").forEach {
                     Chip(it, false) { question = it; ask(it) }

@@ -173,8 +173,8 @@ private fun whatsApp(context: Context, phone: String, text: String) {
 }
 
 private fun inviteText(view: GroupView) =
-    "Join our group \"${view.group.name}\" on Tuckday to split bills.\n" +
-        "Open Tuckday, go to Split, tap Join with code and enter: ${showCode(view.group.code)}"
+    "Join our group \"${view.group.name}\" on GoPo to split bills.\n" +
+        "Open GoPo, go to Split, tap Join with code and enter: ${showCode(view.group.code)}"
 
 /** The split screens need an account: this shows why and where to sign in. */
 @Composable
@@ -228,7 +228,7 @@ fun SplitHomeScreen(go: (String) -> Unit, onBack: () -> Unit) {
             }
             item(key = "actions") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PrimaryButton("New group", Modifier.weight(1f)) { go("split/new") }
+                    PrimaryButton("Create group", Modifier.weight(1f)) { go("split/new") }
                     SoftButton("Join with code", Modifier.weight(1f).height(52.dp)) { go("split/join") }
                 }
             }
@@ -345,7 +345,7 @@ fun NewGroupScreen(state: AppState, go: (String) -> Unit, onCreated: (String) ->
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NameField(friend, { friend = it.take(40) }, "Friend's name")
                         PhoneField(friendPhone, { friendPhone = it }, "Their phone (optional)")
-                        SoftButton("Add") {
+                        SoftButton("Add friend") {
                             if (friend.isNotBlank() && cleanPhone(friendPhone) != null) {
                                 addFriend(friend, friendPhone)
                                 friend = ""
@@ -531,7 +531,7 @@ fun GroupScreen(view: GroupView, today: LocalDate, go: (String) -> Unit, onBack:
             if (tab == "Bills") {
                 val all: List<GroupItem> = (view.expenses.map { Spent(it) } + view.payments.map { Paid(it) }).sortedByDescending { it.at }
                 if (all.isEmpty()) item(key = "none") {
-                    EmptyState(Ic.ReceiptLong, "No bills yet", "Add the first one and Tuckday splits it for everyone.")
+                    EmptyState(Ic.ReceiptLong, "No bills yet", "Add the first one and GoPo splits it for everyone.")
                 }
                 all.groupBy { Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate() }.forEach { (day, items) ->
                     item(key = "day-$day") {
@@ -790,7 +790,7 @@ fun BillScreen(view: GroupView, existing: SExpense?, onDone: () -> Unit, onBack:
                     assigned > amount -> Text("${Money.format(assigned - amount)} more than the total.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     else -> Muted("Adds up to ${Money.format(amount)}.")
                 }
-                Muted("Everyone in the group sees this bill. Your own spending in Tuckday is still tracked from your payments.")
+                Muted("Everyone in the group sees this bill. Your own spending in GoPo is still tracked from your payments.")
                 Problem(work.error)
             }
             PrimaryButton(if (work.busy) "Saving..." else "Save", Modifier.padding(horizontal = Margin, vertical = 12.dp), enabled = valid) {
@@ -885,14 +885,14 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
                                 Text("${payee.name} hasn't added a UPI ID yet", style = MaterialTheme.typography.titleSmall)
                                 Muted("Ask them to add it in this group's settings, then pay here. Or pay another way and record it.")
                                 TextButton({
-                                    whatsApp(context, payee.phone, "Hi ${payee.name}, please add your UPI ID in our Tuckday group \"${view.group.name}\" so I can pay you ${Money.format(amount)}.")
+                                    whatsApp(context, payee.phone, "Hi ${payee.name}, please add your UPI ID in our GoPo group \"${view.group.name}\" so I can pay you ${Money.format(amount)}.")
                                 }) { Text("Ask ${payee.name} to add it") }
                             } else Line("Paying to", payee.upi)
                         } else {
                             UpiField(payeeUpi, { payeeUpi = it }, "${payee.name}'s UPI ID")
                             Muted("${payee.name} hasn't joined yet, so their UPI ID is filled in here. Once they join, they keep their own.")
                         }
-                        Muted("Your UPI app opens with the amount filled in. When you come back, Tuckday asks if it went through, then settles it for the whole group and adds it to your spending.")
+                        Muted("Your UPI app opens with the amount filled in. When you come back, GoPo asks if it went through, then settles it for the whole group and adds it to your spending.")
                     }
                     iGet && payer != null -> {
                         if (me?.upi.isNullOrBlank()) UpiField(myUpi, { myUpi = it }, "Your UPI ID, so ${payer.name} can pay you")

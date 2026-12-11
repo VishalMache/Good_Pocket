@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 data class InstalledApp(val packageName: String, val label: String)
 
-/** Which apps Tuckday reads: the known ones, the phone's SMS app, and any the user adds. */
+/** Which apps GoPo reads: the known ones, the phone's SMS app, and any the user adds. */
 class Sources(private val context: Context) {
     private val prefs = context.getSharedPreferences("sources", Context.MODE_PRIVATE)
     private val _added = MutableStateFlow(prefs.getStringSet(KEY, emptySet()).orEmpty().toSet())

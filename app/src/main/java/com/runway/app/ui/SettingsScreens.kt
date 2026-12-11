@@ -75,7 +75,7 @@ fun CheckInScreen(state: AppState, onSave: (bank: Long, cash: Long) -> Unit, onB
                     )
                 }
             }
-            PrimaryButton("Confirm", enabled = bank != null && cash != null) { onSave(bank!!, cash!!) }
+            PrimaryButton("Save balances", enabled = bank != null && cash != null) { onSave(bank!!, cash!!) }
         }
     }
 }
@@ -121,7 +121,7 @@ fun SettingsScreen(
                     },
                 ) { go("tracking") }
                 InsetDivider(48.dp)
-                MenuRow(Ic.Apps, "Apps Tuckday reads", "Add your bank's app") { go("sources") }
+                MenuRow(Ic.Apps, "Apps GoPo reads", "Add your bank's app") { go("sources") }
                 InsetDivider(48.dp)
                 MenuRow(Ic.Storefront, "Remembered payees", "Shops filed without asking") { go("payees") }
                 if (unreadCount > 0) {
@@ -162,7 +162,7 @@ fun SettingsScreen(
                 InsetDivider(48.dp)
                 MenuRow(Ic.Notifications, "Live status", "Let a parent see how you're doing") { go("livestatus") }
                 InsetDivider(48.dp)
-                MenuRow(Ic.Bolt, "Ask Tuckday", "Plain answers about your numbers") { go("companion") }
+                MenuRow(Ic.Bolt, "Ask GoPo", "Plain answers about your numbers") { go("companion") }
             }
 
             if (access.notifications) {
@@ -179,7 +179,7 @@ fun SettingsScreen(
             }
 
             Muted(
-                "Version 0.14.0. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
+                "Version 0.18.0. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
                 Modifier.padding(vertical = 8.dp),
             )
         }
@@ -232,10 +232,10 @@ fun statusMessage(state: AppState): String {
             else -> "I'm on track.$next"
         }
     }
-    return "My money check, ${state.today.format(day)}: $status (from Tuckday)"
+    return "My money check, ${state.today.format(day)}: $status (from GoPo)"
 }
 
-/** Lets the user add a bank app that Tuckday does not know about. */
+/** Lets the user add a bank app that GoPo does not know about. */
 @Composable
 fun SourcesScreen(sources: Sources, added: Set<String>, onBack: () -> Unit) {
     // Listing apps takes a moment, so it happens off the main thread.
@@ -244,7 +244,7 @@ fun SourcesScreen(sources: Sources, added: Set<String>, onBack: () -> Unit) {
     }
     var query by rememberSaveable { mutableStateOf("") }
 
-    SubScreen("Apps Tuckday reads", onBack) { modifier ->
+    SubScreen("Apps GoPo reads", onBack) { modifier ->
         val list = apps.orEmpty()
             .filter { PaymentParser.kindOf(it.packageName) == null && it.label.contains(query, ignoreCase = true) }
             .sortedByDescending { it.packageName in added }

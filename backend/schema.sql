@@ -1,4 +1,4 @@
--- Tuckday online features. Safe to commit: it holds no keys.
+-- GoPo online features. Safe to commit: it holds no keys.
 -- Every table has row level security on; people only reach data through the rules and functions below.
 
 create table if not exists public.profiles (

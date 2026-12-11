@@ -11,7 +11,7 @@ data class PendingPay(val amount: Long, val name: String, val payee: String, val
         private const val KEEP_MILLIS = 60 * 60_000L
         private fun prefs(context: Context) = context.getSharedPreferences("scanpay", Context.MODE_PRIVATE)
 
-        /** Stored on disk because Android may close Tuckday while the payment app is in front. */
+        /** Stored on disk because Android may close GoPo while the payment app is in front. */
         fun save(context: Context, pay: PendingPay) {
             prefs(context).edit()
                 .putLong("amount", pay.amount).putString("name", pay.name).putString("payee", pay.payee)

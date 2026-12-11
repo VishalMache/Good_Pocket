@@ -70,7 +70,7 @@ private enum class Tab(val route: String, val label: String) {
 }
 
 private const val MAIN = "main"
-private const val ADD = "add?type={type}&txnId={txnId}&personId={personId}&wishId={wishId}&essentialId={essentialId}"
+private const val ADD = "add?type={type}&txnId={txnId}&personId={personId}&wishId={wishId}&essentialId={essentialId}&listen={listen}"
 
 @Composable
 fun AppRoot(app: RunwayApp, requestedRoute: String?, onRouteHandled: () -> Unit) {
@@ -196,7 +196,7 @@ private fun Routes(
         }
     }
 
-    // Asked on return from the payment app. Also checked on start, in case Android closed Tuckday meanwhile.
+    // Asked on return from the payment app. Also checked on start, in case Android closed GoPo meanwhile.
     var pending by remember { mutableStateOf<PendingPay?>(null) }
     LifecycleResumeEffect(Unit) {
         pending = PendingPay.load(context)
@@ -250,6 +250,7 @@ private fun Routes(
                 latestState.value, latestAccess.value, tab,
                 onTab = { tab = it },
                 go = ::go,
+                onJar = { collect -> act { if (collect) repository.startCollecting() else repository.releaseSavings() } },
                 onNotMonthlyMoney = { act { repository.dismissMonthlyMoney(it) } },
                 dismissedSubscriptions = dismissedSubscriptions,
                 onAddSubscription = { found -> act { repository.addSubscription(found) } },
@@ -272,6 +273,7 @@ private fun Routes(
                 navArgument("personId") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("wishId") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("essentialId") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("listen") { type = NavType.BoolType; defaultValue = false },
             ),
         ) { entry ->
             val state = latestState.value
@@ -293,6 +295,17 @@ private fun Routes(
                     startNote = wish?.name.orEmpty(),
                     startCategory = if (wish != null) "Shopping" else null,
                     startEssential = args?.getLong("essentialId") ?: 0L,
+                    startListening = args?.getBoolean("listen") == true,
+                    onSaveMany = { entries ->
+                        // One job in order, so a new name used twice becomes one person.
+                        act {
+                            entries.forEach { (txn, newPerson) ->
+                                val personId = newPerson?.let { repository.personId(it) } ?: txn.personId
+                                repository.save(txn.copy(personId = personId))
+                            }
+                        }
+                        back()
+                    },
                     onSave = { txn, newPerson ->
                         save(txn, newPerson)
                         // Buying a wished-for thing ends the wait.
@@ -305,21 +318,12 @@ private fun Routes(
             }
         }
 
+        // Typing or saying an entry is now part of the Add screen.
         composable("quick") {
-            QuickScreen(
-                latestState.value,
-                onSave = { entries ->
-                    // One job in order, so a new name used twice becomes one person.
-                    act {
-                        entries.forEach { (txn, newPerson) ->
-                            val personId = newPerson?.let { repository.personId(it) } ?: txn.personId
-                            repository.save(txn.copy(personId = personId))
-                        }
-                    }
-                    back()
-                },
-                onBack = ::back,
-            )
+            LaunchedEffect(Unit) {
+                nav.popBackStack()
+                nav.navigate("add?type=EXPENSE&listen=true")
+            }
         }
 
         composable("import") {
@@ -464,6 +468,7 @@ private fun MainTabs(
     tab: Tab,
     onTab: (Tab) -> Unit,
     go: (String) -> Unit,
+    onJar: (Boolean) -> Unit,
     onNotMonthlyMoney: (Long) -> Unit,
     dismissedSubscriptions: Set<String>,
     onAddSubscription: (Recurring) -> Unit,
@@ -485,16 +490,19 @@ private fun MainTabs(
                 NavItem("People", Ic.TabPeople, Ic.TabPeopleOn),
                 NavItem("Goals", Ic.TabGoals, Ic.TabGoalsOn),
             )
-            TabBar(items, tab.ordinal) { onTab(Tab.entries[it]) }
+            TabBar(
+                items, tab.ordinal,
+                center = NavItem("Scan", Ic.QrCodeScanner, Ic.QrCodeScanner),
+                onCenter = { go("scan") },
+            ) { onTab(Tab.entries[it]) }
         },
         floatingActionButton = {
-            // Home and Goals have their own buttons, so this one would only cover them.
-            AnimatedVisibility(tab == Tab.ACTIVITY || tab == Tab.FRIENDS, enter = scaleIn(), exit = scaleOut()) {
-                val lending = tab == Tab.FRIENDS
+            // Home, People and Goals have their own buttons on the page; Activity only has a list.
+            AnimatedVisibility(tab == Tab.ACTIVITY, enter = scaleIn(), exit = scaleOut()) {
                 ExtendedFloatingActionButton(
-                    text = { Text(if (lending) "Lend money" else "Add") },
-                    icon = { Icon(Ic.Add, if (lending) "Lend money" else "Add") },
-                    onClick = { go(if (lending) "add?type=LEND" else "add?type=EXPENSE") },
+                    text = { Text("Add entry") },
+                    icon = { Icon(Ic.Add, null) },
+                    onClick = { go("add?type=EXPENSE") },
                     containerColor = pocket.brand,
                     contentColor = pocket.onBrand,
                     shape = MaterialTheme.shapes.medium,
@@ -514,6 +522,7 @@ private fun MainTabs(
                         state,
                         trackingOff = access.trackingSupported && !access.tracking,
                         go = go,
+                        onJar = onJar,
                         onNotMonthlyMoney = onNotMonthlyMoney,
                         dismissedSubscriptions = dismissedSubscriptions,
                         onAddSubscription = onAddSubscription,

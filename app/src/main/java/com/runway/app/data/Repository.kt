@@ -268,6 +268,15 @@ class Repository(private val db: RunwayDatabase) {
         onChanged()
     }
 
+    /** From today, whatever is left of the daily limit goes into the jar instead of raising later days. */
+    suspend fun startCollecting() {
+        val before = current()
+        val config = before.config ?: return
+        if (config.rollover == Rollover.SAVE) return
+        dao.upsert(config.copy(rollover = Rollover.SAVE, saveFromDay = before.today.toEpochDay()))
+        onChanged()
+    }
+
     suspend fun releaseSavings() {
         val config = current().config ?: return
         // Switching to SPREAD is what stops the replay from setting the same money aside again.

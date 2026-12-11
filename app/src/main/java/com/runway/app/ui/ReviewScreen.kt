@@ -136,7 +136,7 @@ private fun ReviewCard(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Remove this?") },
-            text = { Text("Use this when Tuckday read a message that wasn't a payment.") },
+            text = { Text("Use this when GoPo read a message that wasn't a payment.") },
             confirmButton = { TextButton({ confirmDelete = false; onDelete(txn) }) { Text("Remove") } },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("Keep") } },
         )

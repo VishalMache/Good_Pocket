@@ -1,5 +1,7 @@
 package com.runway.app.ui
 
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -243,11 +245,18 @@ data class NavItem(val label: String, val icon: ImageVector, val selectedIcon: I
 
 /** The tab bar: flat, with the current tab picked out by colour. */
 @Composable
-fun TabBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit) {
+fun TabBar(
+    items: List<NavItem>,
+    selected: Int,
+    center: NavItem? = null,
+    onCenter: () -> Unit = {},
+    onSelect: (Int) -> Unit,
+) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         Rule()
         Row(Modifier.fillMaxWidth().navigationBarsPadding().height(60.dp)) {
             items.forEachIndexed { index, item ->
+                if (center != null && index == items.size / 2) CenterAction(center, Modifier.weight(1f), onCenter)
                 val on = index == selected
                 val ink = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(
@@ -260,6 +269,30 @@ fun TabBar(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** The raised round button in the middle of the tab bar, for the one thing worth reaching from anywhere. */
+@Composable
+private fun CenterAction(item: NavItem, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.height(60.dp), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.offset(y = (-18).dp)
+                .size(54.dp)
+                .shadow(6.dp, CircleShape)
+                .clip(CircleShape)
+                .background(pocket.brand)
+                .border(4.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                .clickable(onClickLabel = item.label, role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { Icon(item.selectedIcon, item.label, Modifier.size(26.dp), tint = pocket.onBrand) }
+        Text(
+            item.label,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 

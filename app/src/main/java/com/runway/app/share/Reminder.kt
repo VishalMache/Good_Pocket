@@ -60,7 +60,7 @@ object Reminder {
         canvas.drawBitmap(code, (WIDTH - QR) / 2f, 230f, null)
 
         write(upiId, 820f, 36f, dark, bold = true)
-        write("Scan with any UPI app · Sent from Tuckday", 890f, 28f, muted)
+        write("Scan with any UPI app · Sent from GoPo", 890f, 28f, muted)
         return bitmap
     }
 

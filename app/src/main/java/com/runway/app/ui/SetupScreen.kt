@@ -105,7 +105,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
     BackHandler(enabled = index > 0) { step-- }
 
     val title = when (mode) {
-        SetupMode.ONBOARD -> "Set up Tuckday"
+        SetupMode.ONBOARD -> "Set up GoPo"
         SetupMode.PAYDAY -> "New money cycle"
         SetupMode.EDIT -> "Your plan"
     }
@@ -149,7 +149,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
                             AmountField(moneyText, { moneyText = it }, "In your bank")
                             AmountField(cashText, { cashText = it }, "Cash in hand")
                         } else {
-                            Heading("How much arrived?", "Leave empty if Tuckday already recorded it.")
+                            Heading("How much arrived?", "Leave empty if GoPo already recorded it.")
                             state.monthlyMoney?.let { Muted("Already recorded: ${Money.format(it.amount)}") }
                             AmountField(moneyText, { moneyText = it }, "Money received in bank")
                         }
@@ -161,7 +161,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("No fixed payday", style = MaterialTheme.typography.titleMedium)
-                                    Muted("For freelancers. Tuckday shows how long your money lasts instead of a daily limit.")
+                                    Muted("For freelancers. GoPo shows how long your money lasts instead of a daily limit.")
                                 }
                                 Switch(noPayday, { noPayday = it })
                             }
@@ -221,7 +221,7 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
 @Composable
 private fun Welcome() {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Tuckday", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text("GoPo", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Heading("Know what you can spend today", "Not what's in your bank. What's really free to use.")
         Point(Ic.Today, "One daily number", "Essentials and your reserve are already taken out.")
         Point(Ic.Bolt, "Payments noticed for you", "Turn on tracking and stop typing every spend.")

@@ -62,7 +62,7 @@ class DailyWidget : GlanceAppWidget() {
                 ) {
                     val muted = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp)
                     if (snapshot == null) {
-                        Text("Open Tuckday to set up", style = muted)
+                        Text("Open GoPo to set up", style = muted)
                     } else if (state.runway != null) {
                         val runway = state.runway!!
                         Text("Money lasts until", style = muted)

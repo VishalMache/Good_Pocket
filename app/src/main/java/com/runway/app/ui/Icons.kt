@@ -59,9 +59,15 @@ import com.adamglin.phosphoricons.regular.Target as RegularTarget
 import com.adamglin.phosphoricons.regular.Trash as RegularTrash
 import com.adamglin.phosphoricons.regular.UsersThree as RegularUsersthree
 import com.adamglin.phosphoricons.regular.X as RegularX
+import com.adamglin.phosphoricons.duotone.Microphone as DuotoneMicrophone
+import com.adamglin.phosphoricons.regular.CaretLeft as RegularCaretleft
+import com.adamglin.phosphoricons.regular.ListBullets as RegularListbullets
 
 /** Icons from Phosphor (phosphoricons.com, MIT licence). */
 object Ic {
+    val Mic: ImageVector get() = PhosphorIcons.Duotone.DuotoneMicrophone
+    val KeyboardArrowLeft: ImageVector get() = PhosphorIcons.Regular.RegularCaretleft
+    val ListView: ImageVector get() = PhosphorIcons.Regular.RegularListbullets
     val AccountBalance: ImageVector get() = PhosphorIcons.Duotone.DuotoneBank
     val AccountBalanceWallet: ImageVector get() = PhosphorIcons.Duotone.DuotoneWallet
     val Add: ImageVector get() = PhosphorIcons.Regular.RegularPlus

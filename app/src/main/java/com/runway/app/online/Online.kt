@@ -16,7 +16,7 @@ import java.net.URL
 class Failure(message: String) : Exception(message)
 
 /**
- * The only code in Tuckday that talks to the internet, and only after the person signs in.
+ * The only code in GoPo that talks to the internet, and only after the person signs in.
  * The key below is Supabase's publishable key. It is meant to be public: what a person can
  * reach is decided by the access rules on the server.
  */

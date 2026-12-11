@@ -1,6 +1,38 @@
 package com.runway.app.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.material3.AlertDialog
+import kotlin.math.sin
+import kotlin.math.cos
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.runway.core.TxnType
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.Locale
+import java.time.format.TextStyle as DayStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,7 +71,7 @@ import com.runway.core.Snapshot
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-/** One thing Tuckday would like the user to do. */
+/** One thing GoPo would like the user to do. */
 private data class Prompt(
     val key: String,
     val title: String,
@@ -57,6 +89,7 @@ fun HomeScreen(
     state: AppState,
     trackingOff: Boolean,
     go: (String) -> Unit,
+    onJar: (Boolean) -> Unit,
     onNotMonthlyMoney: (Long) -> Unit,
     dismissedSubscriptions: Set<String>,
     onAddSubscription: (Recurring) -> Unit,
@@ -89,12 +122,12 @@ fun HomeScreen(
             add(
                 Prompt(
                     "review", if (pending == 1) "1 payment to confirm" else "$pending payments to confirm",
-                    "Already counted. One tap each tells Tuckday what they were.", "Review",
+                    "Already counted. One tap each tells GoPo what they were.", "Review payments",
                 ) { go("review") },
             )
         }
         if (state.reviewDue) {
-            add(Prompt("week", "Your week in 60 seconds", "Where the money went, and one thing to try.", "Open") { go("week") })
+            add(Prompt("week", "Your week in 60 seconds", "Where the money went, and one thing to try.", "See my week") { go("week") })
         }
         state.subscriptions(dismissedSubscriptions).firstOrNull()?.let { found ->
             val every = if (found.every == Frequency.MONTHLY) "monthly" else "weekly"
@@ -102,16 +135,16 @@ fun HomeScreen(
                 Prompt(
                     "subscription-${found.key}", "${found.name} looks like a $every payment",
                     "${Money.format(found.amount)} each time, next around ${found.next.format(DateTimeFormatter.ofPattern("d MMM"))}. " +
-                        "Add it as an essential and Tuckday keeps that money aside.",
+                        "Add it as an essential and GoPo keeps that money aside.",
                     "Add it", "Not this", { onDismissSubscription(found.key) },
                 ) { onAddSubscription(found) },
             )
         }
         if (state.checkInDue) {
-            add(Prompt("checkin", "Weekly money check", "Two numbers keep your daily limit honest.", "Check now") { go("checkin") })
+            add(Prompt("checkin", "Weekly money check", "Two numbers keep your daily limit honest.", "Update balances") { go("checkin") })
         }
         if (trackingOff) {
-            add(Prompt("tracking", "Track payments automatically", "Turn it on once. Nothing leaves your phone.", "Set up") { go("tracking") })
+            add(Prompt("tracking", "Track payments automatically", "Turn it on once. Nothing leaves your phone.", "Turn it on") { go("tracking") })
         }
     }
     var allPrompts by rememberSaveable { mutableStateOf(false) }
@@ -122,19 +155,16 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item(key = "header") {
-            TabHeader("Today", state.today.format(longDay)) {
-                ToolButton(Ic.QrCodeScanner, "Scan & pay") { go("scan") }
+            TabHeader(greeting(), state.today.format(longDay)) {
                 ToolButton(Ic.Settings, "Settings") { go("settings") }
             }
         }
+        item(key = "balance") { BalanceCard(state, snapshot, go) }
         item(key = "hero") {
             val runway = state.runway
             if (runway != null) RunwayNumber(runway) else DailyNumber(state, snapshot)
         }
         item(key = "actions") { QuickActions(go) }
-        item(key = "quick") {
-            Panel { MenuRow(Ic.Edit, "Type or say it", "Like: 40 chai, 60 auto") { go("quick") } }
-        }
 
         items(if (allPrompts) prompts else prompts.take(1), key = { it.key }) { prompt ->
             Nudge(
@@ -148,13 +178,17 @@ fun HomeScreen(
             }
         }
 
-        if (state.config?.rollover == Rollover.SAVE || snapshot.saved > 0) item(key = "goal") {
-            Goal(state, snapshot) { go("setup?mode=EDIT") }
-        }
+        if (!state.runwayMode) item(key = "jar") { LeftoverJar(state, snapshot, go, onJar) }
+
+        item(key = "week") { WeekSection(state, go) }
 
         item(key = "money") { MoneySection(snapshot, state.runwayMode, go) }
 
+        if (snapshot.receivable > 0 || snapshot.owing > 0) item(key = "people") { PeopleSummary(snapshot, go) }
+
         if (state.recurring.isNotEmpty()) item(key = "essentials") { Essentials(state, snapshot, go) }
+
+        item(key = "categories") { MonthCategories(state) }
 
         item(key = "recent") {
             Section("Recent", action = "See all", onAction = { go("activity") }) {
@@ -180,35 +214,105 @@ private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
 @Composable
 private fun DailyNumber(state: AppState, snapshot: Snapshot) {
     val over = snapshot.leftToday < 0
-    val amount = animatedAmount(abs(snapshot.leftToday))
     val allowance = snapshot.todayAllowance
+    val left = animatedAmount(abs(snapshot.leftToday))
+    val spentShare = when {
+        allowance > 0 -> (snapshot.spentToday.toFloat() / allowance).coerceIn(0f, 1f)
+        snapshot.spentToday > 0 -> 1f
+        else -> 0f
+    }
+    // Waking hours, 7 am to 11 pm: where the day is, so the gauge can say whether spending is ahead of it.
+    val now = remember(state.today) { LocalTime.now() }
+    val dayShare = (((now.hour + now.minute / 60f) - 7f) / 16f).coerceIn(0f, 1f)
     Headline(warning = over) {
-        Eyebrow(if (over) "Over today's limit by" else "Safe to spend today")
-        Text(Money.format(amount), style = MaterialTheme.typography.displayLarge, maxLines = 1)
-        Bar(
-            if (allowance > 0) snapshot.spentToday else if (snapshot.spentToday > 0) 1 else 0,
-            if (allowance > 0) allowance else 1,
-            Modifier.padding(top = 12.dp, bottom = 8.dp),
-            height = 4.dp,
-        )
-        Muted("${Money.format(snapshot.spentToday)} spent of ${Money.format(allowance)}")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Eyebrow(if (over) "Over today's limit" else "Safe to spend today", Modifier.weight(1f))
+            if (!over && allowance > 0) {
+                Tag(if (spentShare <= dayShare + 0.05f) "On pace" else "Spending fast")
+            }
+        }
+        Gauge(
+            fuel = if (over) 0f else 1f - spentShare,
+            marker = 1f - dayShare,
+            over = over,
+            modifier = Modifier.fillMaxWidth().height(156.dp).padding(top = 8.dp),
+        ) {
+            Text(Money.format(left), style = MaterialTheme.typography.displayLarge, maxLines = 1)
+            Muted(if (over) "more than your ${Money.format(allowance)}" else "left of ${Money.format(allowance)}")
+        }
 
-        Rule(Modifier.padding(vertical = 16.dp))
+        Rule(Modifier.padding(top = 18.dp, bottom = 14.dp))
         val note = when {
             snapshot.safeToSpend < 0 -> "${Money.format(-snapshot.safeToSpend)} short of essentials and reserve."
             snapshot.cycleEnded -> "Spreading what's left over 7 days."
             snapshot.daysLeft == 1 -> "Last day before your money arrives."
             else -> null
         }
-        if (note != null) {
-            Text(note, style = MaterialTheme.typography.bodyMedium)
-        } else {
-            Row {
-                Stat(state.daysLabel, "until your money", Modifier.weight(1f))
-                Stat(Money.format(snapshot.tomorrowAllowance), "tomorrow's number", Modifier.weight(1f))
+        Row {
+            Stat(Money.format(snapshot.spentToday), "spent today", Modifier.weight(1f))
+            Stat(Money.format(snapshot.tomorrowAllowance), "tomorrow", Modifier.weight(1f))
+            if (note == null) Stat(state.daysLabel, "to payday", Modifier.weight(1f))
+        }
+        if (note != null) Fact(note, Ic.CalendarMonth, Modifier.padding(top = 10.dp))
+        if (snapshot.guardActive) Muted("Kept 20% lower for your first ${Ledger.GUARD_DAYS} days.", Modifier.padding(top = 8.dp))
+    }
+}
+
+/** A small label on the headline block. */
+@Composable
+private fun Tag(text: String) {
+    Text(
+        text,
+        Modifier.clip(MaterialTheme.shapes.small).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+    )
+}
+
+/**
+ * A half-circle fuel gauge: the bright arc is what is left of today, and the white dot is where
+ * the day is. Staying right of the dot means spending is keeping pace with the day.
+ */
+@Composable
+private fun Gauge(fuel: Float, marker: Float, over: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val shown by animateFloatAsState(fuel.coerceIn(0f, 1f), tween(800), label = "fuel")
+    val ink = MaterialTheme.colorScheme.primary
+    val warm = Color(0xFFFFC9B8)
+    Box(modifier, contentAlignment = Alignment.BottomCenter) {
+        Canvas(Modifier.matchParentSize()) {
+            val stroke = 14.dp.toPx()
+            val r = minOf(size.width / 2f, size.height) - stroke
+            val center = Offset(size.width / 2f, size.height - stroke / 2f)
+            val topLeft = Offset(center.x - r, center.y - r)
+            val box = Size(r * 2, r * 2)
+            // Quarter ticks just outside the arc.
+            for (i in 0..4) {
+                val angle = Math.toRadians(180.0 + 45.0 * i)
+                val inner = r + stroke * 0.9f
+                val outer = inner + 5.dp.toPx()
+                drawLine(
+                    Color.White.copy(alpha = 0.35f),
+                    Offset(center.x + inner * cos(angle).toFloat(), center.y + inner * sin(angle).toFloat()),
+                    Offset(center.x + outer * cos(angle).toFloat(), center.y + outer * sin(angle).toFloat()),
+                    strokeWidth = 1.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+            drawArc(
+                if (over) warm.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.16f),
+                180f, 180f, false, topLeft, box,
+                style = Stroke(stroke, cap = StrokeCap.Round),
+            )
+            if (shown > 0.005f) {
+                drawArc(ink, 180f, 180f * shown, false, topLeft, box, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+            if (!over) {
+                val angle = Math.toRadians(180.0 + 180.0 * marker.coerceIn(0f, 1f))
+                val dot = Offset(center.x + r * cos(angle).toFloat(), center.y + r * sin(angle).toFloat())
+                drawCircle(Color.White, stroke * 0.42f, dot)
+                drawCircle(Color.Black.copy(alpha = 0.25f), stroke * 0.42f, dot, style = Stroke(1.dp.toPx()))
             }
         }
-        if (snapshot.guardActive) Muted("Kept 20% lower for your first ${Ledger.GUARD_DAYS} days.", Modifier.padding(top = 8.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
 }
 
@@ -235,15 +339,141 @@ private fun RunwayNumber(runway: RunwayEstimate) {
     }
 }
 
+/** What people do most: record a spend, by hand or by voice. The other common starts sit under it. */
 @Composable
 private fun QuickActions(go: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().group().padding(4.dp).height(IntrinsicSize.Max)) {
-        val each = Modifier.weight(1f).fillMaxHeight()
-        ActionTile(Ic.ShoppingCart, "Spent", each) { go("add?type=EXPENSE") }
-        ActionTile(Ic.ArrowDownward, "Received", each) { go("add?type=INCOME") }
-        ActionTile(Ic.VolunteerActivism, "Lent", each) { go("add?type=LEND") }
-        ActionTile(Ic.Undo, "Got back", each) { go("add?type=REPAYMENT") }
-        ActionTile(Ic.Group, "Split", each) { go("split") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton("Add a spend", Modifier.weight(1f)) { go("add?type=EXPENSE") }
+            Box(
+                Modifier.size(52.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium)
+                    .clickable(onClickLabel = "Say it") { go("add?type=EXPENSE&listen=true") },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Ic.Mic, "Say it", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary) }
+        }
+        Row(Modifier.fillMaxWidth().group().padding(4.dp).height(IntrinsicSize.Max)) {
+            val each = Modifier.weight(1f).fillMaxHeight()
+            ActionTile(Ic.ArrowDownward, "Money in", each) { go("add?type=INCOME") }
+            ActionTile(Ic.VolunteerActivism, "Lent", each) { go("add?type=LEND") }
+            ActionTile(Ic.Undo, "Got back", each) { go("add?type=REPAYMENT") }
+            ActionTile(Ic.Group, "Split a bill", each) { go("split") }
+        }
+    }
+}
+
+/** Money between you and friends, so it is never far from the daily number. */
+@Composable
+private fun PeopleSummary(snapshot: Snapshot, go: (String) -> Unit) {
+    Section("Between friends", action = "See all", onAction = { go("friends") }) {
+        if (snapshot.receivable > 0) Line("Friends owe you", Money.format(snapshot.receivable))
+        if (snapshot.owing > 0) Line("You owe", Money.format(snapshot.owing))
+    }
+}
+
+/**
+ * Where unspent daily money goes. Collecting: it drops into the jar each night and is kept out of spending.
+ * Not collecting: it raises the coming days, and the card offers to collect it instead.
+ */
+@Composable
+private fun LeftoverJar(state: AppState, snapshot: Snapshot, go: (String) -> Unit, onJar: (Boolean) -> Unit) {
+    val config = state.config ?: return
+    val collecting = config.rollover == Rollover.SAVE
+    var emptying by remember { mutableStateOf(false) }
+    val tonight = snapshot.leftToday.coerceAtLeast(0)
+    val target = config.goalTarget
+    val fill = when {
+        !collecting -> 0f
+        target > 0 -> snapshot.saved.toFloat() / target
+        snapshot.todayAllowance > 0 -> snapshot.saved.toFloat() / (snapshot.todayAllowance * 10)
+        else -> 0f
+    }.coerceIn(0f, 1f)
+    Section("Leftover jar", action = if (collecting) "Edit goal" else null, onAction = { go("setup?mode=EDIT") }) {
+        Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Jar(fill, Modifier.size(width = 56.dp, height = 68.dp))
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                if (collecting) {
+                    Text(Money.format(animatedAmount(snapshot.saved)), style = MaterialTheme.typography.headlineSmall)
+                    Muted(config.goalName.ifBlank { "Saved from your daily limits" })
+                    if (tonight > 0) {
+                        Text(
+                            "+${Money.format(tonight)} goes in tonight if you don't spend it",
+                            Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = pocket.positive,
+                        )
+                    }
+                } else {
+                    Text("Keep what you don't spend", style = MaterialTheme.typography.titleMedium)
+                    Muted(
+                        if (tonight > 0) "Today's unspent ${Money.format(tonight)} would raise your coming days. Collect it here instead."
+                        else "Unspent money raises your coming days. Collect it here instead.",
+                    )
+                }
+            }
+        }
+        if (collecting && target > 0) {
+            Bar(snapshot.saved, target, Modifier.padding(bottom = 6.dp))
+            val remaining = target - snapshot.saved
+            Muted(if (remaining > 0) "${Money.format(remaining)} to go" else "Goal reached", Modifier.padding(bottom = 6.dp))
+        }
+        Rule(Modifier.padding(top = 4.dp))
+        if (collecting) {
+            TextButton({ emptying = true }) { Text("Use jar money") }
+        } else {
+            TextButton({ onJar(true) }) { Text("Start collecting leftovers") }
+        }
+    }
+    if (emptying) {
+        AlertDialog(
+            onDismissRequest = { emptying = false },
+            title = { Text("Use your jar money?") },
+            text = {
+                Text(
+                    "${Money.format(snapshot.saved)} goes back into what you can spend, and the jar stops collecting. " +
+                        "You can start collecting again any time.",
+                )
+            },
+            confirmButton = { TextButton({ emptying = false; onJar(false) }) { Text("Use it") } },
+            dismissButton = { TextButton({ emptying = false }) { Text("Keep saving") } },
+        )
+    }
+}
+
+/** A jar outline that fills from the bottom. */
+@Composable
+private fun Jar(fill: Float, modifier: Modifier) {
+    val shown by animateFloatAsState(fill, tween(900), label = "jar")
+    val glass = MaterialTheme.colorScheme.outline
+    val liquid = pocket.positive
+    Canvas(modifier) {
+        val line = 2.dp.toPx()
+        val neckH = size.height * 0.16f
+        val neckInset = size.width * 0.2f
+        val body = Size(size.width, size.height - neckH)
+        val radius = CornerRadius(12.dp.toPx())
+        val top = neckH
+        val inner = Size(body.width - line * 4, body.height - line * 4)
+        val level = inner.height * shown
+        if (level > 0f) {
+            clipRect(top = top + line * 2 + inner.height - level, bottom = size.height) {
+                drawRoundRect(
+                    liquid.copy(alpha = 0.85f),
+                    Offset(line * 2, top + line * 2),
+                    inner,
+                    CornerRadius(9.dp.toPx()),
+                )
+            }
+        }
+        drawRoundRect(glass, Offset(0f, top), body, radius, style = Stroke(line))
+        // Lid.
+        drawRoundRect(
+            glass,
+            Offset(neckInset, 0f),
+            Size(size.width - neckInset * 2, neckH * 0.75f),
+            CornerRadius(3.dp.toPx()),
+        )
     }
 }
 
@@ -266,33 +496,42 @@ private fun Goal(state: AppState, snapshot: Snapshot, onClick: () -> Unit) {
 private fun MoneySection(snapshot: Snapshot, runwayMode: Boolean, go: (String) -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val kept = snapshot.reserved + snapshot.emergency + snapshot.saved + snapshot.debtReserved + snapshot.fundsReserved
-    Section("Your money") {
-        Line("Bank", Money.format(snapshot.bank))
-        Line("Cash", Money.format(snapshot.cash))
-        Rule(Modifier.padding(vertical = 8.dp))
+    Section("Free to spend this cycle") {
         Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 48.dp),
+            Modifier.fillMaxWidth().clickable { expanded = !expanded }.heightIn(min = 56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Safe to spend", style = MaterialTheme.typography.titleMedium)
-                Muted("${Money.format(kept)} is set aside")
+                Text(
+                    Money.format(snapshot.safeToSpend),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = if (snapshot.safeToSpend < 0) pocket.negative else MaterialTheme.colorScheme.onSurface,
+                )
+                Muted("after ${Money.format(kept)} set aside")
             }
-            Text(Money.format(snapshot.safeToSpend), style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (expanded) "Hide" else "How?",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
             Icon(
                 if (expanded) Ic.ExpandLess else Ic.ExpandMore,
-                if (expanded) "Hide details" else "Show details",
-                Modifier.padding(start = 8.dp).size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                null,
+                Modifier.padding(start = 4.dp).size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
         AnimatedVisibility(expanded) {
-            Column(Modifier.padding(top = 4.dp)) {
+            Column(Modifier.padding(bottom = 4.dp)) {
+                Rule(Modifier.padding(bottom = 4.dp))
+                Line("Bank and cash", Money.format(snapshot.bank + snapshot.cash))
                 Line("Kept for essentials", "−" + Money.format(snapshot.reserved))
                 Line("Emergency reserve", "−" + Money.format(snapshot.emergency))
                 if (snapshot.saved > 0) Line("Saved", "−" + Money.format(snapshot.saved))
                 if (snapshot.fundsReserved > 0) Line("Sinking funds", "−" + Money.format(snapshot.fundsReserved))
                 if (snapshot.debtReserved > 0) Line("Money you owe, due soon", "−" + Money.format(snapshot.debtReserved))
+                Rule(Modifier.padding(vertical = 4.dp))
+                Line("Free to spend", Money.format(snapshot.safeToSpend), strong = true)
                 if (snapshot.owing > snapshot.debtReserved) {
                     Muted("You also owe ${Money.format(snapshot.owing - snapshot.debtReserved)} that falls due after your next payday.")
                 }
@@ -301,10 +540,162 @@ private fun MoneySection(snapshot: Snapshot, runwayMode: Boolean, go: (String) -
                 }
             }
         }
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!runwayMode) SoftButton("Money arrived", Modifier.weight(1f)) { go("setup?mode=PAYDAY") }
-            SoftButton("Check balances", Modifier.weight(1f)) { go("checkin") }
+        if (!runwayMode) {
+            Rule(Modifier.padding(top = 4.dp))
+            TextButton({ go("setup?mode=PAYDAY") }, Modifier.padding(top = 2.dp)) {
+                Text("Money came early? Start a new cycle")
+            }
         }
+    }
+}
+
+private fun greeting(): String = when (LocalTime.now().hour) {
+    in 5..11 -> "Good morning"
+    in 12..16 -> "Good afternoon"
+    else -> "Good evening"
+}
+
+/** What is in the bank and in the wallet, on one line. A tap hides the amounts. */
+@Composable
+private fun BalanceCard(state: AppState, snapshot: Snapshot, go: (String) -> Unit) {
+    var hidden by rememberSaveable { mutableStateOf(false) }
+    fun shown(amount: Long) = if (hidden) "••••" else Money.format(amount)
+    Row(
+        Modifier.fillMaxWidth().group().clickable(onClickLabel = if (hidden) "Show amounts" else "Hide amounts") { hidden = !hidden }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Ic.AccountBalanceWallet, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text("Balance", style = MaterialTheme.typography.labelLarge)
+            Muted("Bank ${shown(snapshot.bank)} · Cash ${shown(snapshot.cash)}", Modifier)
+        }
+        Text(shown(animatedAmount(snapshot.bank + snapshot.cash)), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+    }
+}
+
+/** Spending for each of the last seven days, against the daily limit. */
+@Composable
+private fun WeekSection(state: AppState, go: (String) -> Unit) {
+    val days = remember(state.today) { (6 downTo 0).map { state.today.minusDays(it.toLong()) } }
+    val spent = remember(state.txns, state.today) {
+        val byDay = state.txns.filter { it.type == TxnType.EXPENSE }.groupBy { it.date }
+        days.map { day -> byDay[day]?.sumOf { it.amount } ?: 0L }
+    }
+    val limit = state.dayWorth
+    val total = spent.sum()
+    Section("Last 7 days", action = "All activity", onAction = { go("activity") }) {
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text(Money.format(total), style = MaterialTheme.typography.titleLarge)
+                Muted("spent this week")
+            }
+            if (limit > 0) {
+                val within = spent.count { it <= limit }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("$within of 7", style = MaterialTheme.typography.titleLarge)
+                    Muted("days within limit")
+                }
+            }
+        }
+        WeekBars(days, spent, limit, state.today, Modifier.padding(top = 16.dp, bottom = 8.dp))
+        if (limit > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(width = 14.dp, height = 2.dp).background(MaterialTheme.colorScheme.onSurfaceVariant))
+                Muted("Daily limit ${Money.format(limit)}")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun WeekBars(days: List<LocalDate>, spent: List<Long>, limit: Long, today: LocalDate, modifier: Modifier = Modifier) {
+    val top = maxOf(spent.maxOrNull() ?: 0L, limit, 1L).toFloat() * 1.1f
+    val guide = MaterialTheme.colorScheme.onSurfaceVariant
+    val calm = MaterialTheme.colorScheme.primary
+    val over = pocket.warning
+    val empty = MaterialTheme.colorScheme.outlineVariant
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().height(110.dp).drawBehind {
+                if (limit > 0) {
+                    val y = size.height * (1f - limit / top)
+                    drawLine(
+                        guide.copy(alpha = 0.7f), Offset(0f, y), Offset(size.width, y),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx())),
+                    )
+                }
+            },
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            days.forEachIndexed { i, day ->
+                val value = spent[i]
+                val fraction by animateFloatAsState((value / top).coerceIn(0f, 1f), tween(600), label = "day")
+                val color = when {
+                    value == 0L -> empty
+                    limit > 0 && value > limit -> over
+                    day == today -> calm
+                    else -> calm.copy(alpha = 0.45f)
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                        Modifier.width(18.dp)
+                            .fillMaxHeight(if (value == 0L) 0.02f else fraction.coerceAtLeast(0.04f))
+                            .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                            .background(color),
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            days.forEach { day ->
+                val isToday = day == today
+                Text(
+                    if (isToday) "Today" else day.dayOfWeek.getDisplayName(DayStyle.SHORT, Locale.getDefault()),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isToday) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** Where this month's spending went, as one bar split by category. */
+@Composable
+private fun MonthCategories(state: AppState) {
+    val month = state.today.withDayOfMonth(1)
+    val totals = remember(state.txns, month) {
+        state.txns.filter { it.type == TxnType.EXPENSE && !it.date.isBefore(month) }
+            .groupBy { it.category ?: "Other" }
+            .mapValues { (_, list) -> list.sumOf { it.amount } }
+            .entries.sortedByDescending { it.value }
+    }
+    val total = totals.sumOf { it.value }
+    if (total <= 0) return
+    Section("${state.today.format(DateTimeFormatter.ofPattern("MMMM"))} by category") {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp).height(10.dp).clip(RoundedCornerShape(5.dp)),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            totals.forEach { (name, amount) ->
+                Box(Modifier.weight(amount.toFloat()).fillMaxHeight().background(categoryColor(name.takeIf { it != "Other" })))
+            }
+        }
+        totals.take(5).forEach { (name, amount) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(categoryColor(name.takeIf { it != "Other" })))
+                Text(name, Modifier.weight(1f).padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge)
+                Muted("${(amount * 100 / total)}%", Modifier.padding(end = 12.dp))
+                Text(Money.format(amount), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        if (totals.size > 5) Muted("and ${totals.size - 5} more", Modifier.padding(bottom = 8.dp))
     }
 }
 
