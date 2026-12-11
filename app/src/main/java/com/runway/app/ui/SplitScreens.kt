@@ -843,6 +843,8 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
     val iPay = from == me?.id
     val iGet = to == me?.id
 
+    val apps = remember { upiApps(context) }
+    var appPkg by rememberSaveable { mutableStateOf(apps.firstOrNull()?.pkg) }
     fun pick(f: String, t: String) {
         from = f
         to = t
@@ -875,7 +877,17 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
                         view.transfers.forEach { t -> Chip("${view.name(t.from)} → ${view.name(t.to)}", t.from == from && t.to == to) { pick(t.from, t.to) } }
                     }
                 }
-                AmountField(amountText, { amountText = it }, "Amount")
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionTitle("Who pays")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        members.filter { it.id != to }.forEach { m -> Chip(view.name(m.id), m.id == from) { pick(m.id, to) } }
+                    }
+                    SectionTitle("Pays to")
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        members.filter { it.id != from }.forEach { m -> Chip(view.name(m.id), m.id == to) { pick(from, m.id) } }
+                    }
+                }
+                AmountField(amountText, { amountText = it }, "Amount (any amount, not only what's owed)")
                 if (owed > 0 && amount > owed) Muted("That's more than the ${Money.format(owed)} owed.")
 
                 when {
@@ -892,7 +904,10 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
                             UpiField(payeeUpi, { payeeUpi = it }, "${payee.name}'s UPI ID")
                             Muted("${payee.name} hasn't joined yet, so their UPI ID is filled in here. Once they join, they keep their own.")
                         }
-                        Muted("Your UPI app opens with the amount filled in. When you come back, GoPo asks if it went through, then settles it for the whole group and adds it to your spending.")
+                        Muted("GoPo copies their UPI ID and opens your UPI app. Paste it, pay ${Money.format(amount)}, and GoPo settles the group by itself when the debit shows up. If it doesn't, it asks you when you come back.")
+                        if (apps.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            apps.forEach { a -> Chip(a.label, a.pkg == appPkg) { appPkg = a.pkg } }
+                        }
                     }
                     iGet && payer != null -> {
                         if (me?.upi.isNullOrBlank()) UpiField(myUpi, { myUpi = it }, "Your UPI ID, so ${payer.name} can pay you")
@@ -910,30 +925,22 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
                 when {
                     iPay && payee != null -> {
                         val upi = if (payee.joined) payee.upi else payeeUpi
-                        PrimaryButton("Pay ${Money.format(amount)} with UPI app", enabled = amount > 0 && validUpi(upi) && !work.busy) {
+                        val appLabel = apps.firstOrNull { it.pkg == appPkg }?.label
+                        PrimaryButton(
+                            if (appLabel != null) "Copy ID and open $appLabel" else "Copy UPI ID",
+                            enabled = amount > 0 && validUpi(upi) && !work.busy,
+                        ) {
                             work.run {
                                 if (!payee.joined && upi != payee.upi) Splits.editMember(payee.id, payee.name, upi, payee.phone)
-                                PendingPay.save(context, PendingPay(amount, payee.name, upi, "Other", System.currentTimeMillis(), view.group.id, from, to))
-                                try {
-                                    context.startActivity(
-                                        Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(upiUri(upi, payee.name, amount, view.group.name))), "Pay with"),
-                                    )
-                                    onBack()
-                                } catch (_: ActivityNotFoundException) {
-                                    PendingPay.clear(context)
-                                    Toast.makeText(context, "No UPI app found on this phone.", Toast.LENGTH_LONG).show()
-                                }
+                                PendingPay.save(context, PendingPay(amount, payee.name, upi.trim(), "Other", System.currentTimeMillis(), view.group.id, from, to))
+                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("UPI ID", upi.trim()))
+                                Toast.makeText(context, "UPI ID copied. Pay ${Money.format(amount)} in your UPI app.", Toast.LENGTH_LONG).show()
+                                val launch = appPkg?.let { context.packageManager.getLaunchIntentForPackage(it) }
+                                if (launch != null) context.startActivity(launch)
+                                onBack()
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SoftButton("Paid another way", Modifier.weight(1f)) { if (amount > 0) record() }
-                            SoftButton("Copy UPI ID", Modifier.weight(1f)) {
-                                if (validUpi(upi)) {
-                                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("UPI ID", upi))
-                                    Toast.makeText(context, "Copied. If your UPI app refuses, pay there, then tap Paid another way.", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
+                        SoftButton("Paid another way") { if (amount > 0) record() }
                     }
                     iGet && payer != null -> {
                         val upi = me?.upi?.takeIf { it.isNotBlank() } ?: myUpi

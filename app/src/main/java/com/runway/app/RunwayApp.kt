@@ -30,7 +30,10 @@ class RunwayApp : Application() {
     val repository by lazy { Repository(database) }
     val notifier by lazy { Notifier(this) }
     val capture by lazy {
-        CaptureProcessor(database, repository) { txn -> notifier.paymentNoticed(txn, repository.current()) }
+        CaptureProcessor(database, repository) { txn ->
+            settlePendingSplit(txn)
+            notifier.paymentNoticed(txn, repository.current())
+        }
     }
 
     override fun onCreate() {
@@ -38,6 +41,23 @@ class RunwayApp : Application() {
         repository.onChanged = ::refreshSurfaces
         RefreshWorker.schedule(this)
         scope.launch { refreshSurfaces() }
+    }
+
+    /**
+     * A debit that matches a group payment the user just started settles it, so no tap is needed.
+     * ponytail: matches on amount and time only; two identical debits in an hour would match the first.
+     */
+    private suspend fun settlePendingSplit(txn: com.runway.app.data.Txn) {
+        if (txn.type != com.runway.core.TxnType.EXPENSE) return
+        val pay = com.runway.app.pay.PendingPay.load(this)?.takeIf { it.splitGroup.isNotEmpty() } ?: return
+        if (txn.amount != pay.amount || txn.at < pay.at - 60_000L) return
+        try {
+            com.runway.app.online.Splits.recordPayment(pay.splitGroup, pay.fromMember, pay.toMember, pay.amount, viaUpi = true)
+            repository.completeScanPay(pay.amount, pay.name, pay.category, pay.at)
+            com.runway.app.pay.PendingPay.clear(this)
+        } catch (_: Exception) {
+            // Offline: the "Did the payment go through?" question still appears when the user returns.
+        }
     }
 
     /** Updates everything that shows the daily number outside the app. */

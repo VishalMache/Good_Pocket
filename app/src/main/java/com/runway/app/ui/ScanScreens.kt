@@ -282,12 +282,12 @@ private fun Camera(torch: Boolean, onError: (String) -> Unit, onCodes: (List<Str
 }
 
 /** A UPI app on this phone. */
-private class UpiApp(val pkg: String, val label: String, val icon: ImageBitmap)
+class UpiApp(val pkg: String, val label: String, val icon: ImageBitmap)
 
 private const val PAY_PREFS = "pay"
 private const val LAST_APP = "upiApp"
 
-private fun upiApps(context: Context): List<UpiApp> {
+fun upiApps(context: Context): List<UpiApp> {
     val pm = context.packageManager
     return runCatching {
         pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, Uri.parse("upi://pay")), 0)
