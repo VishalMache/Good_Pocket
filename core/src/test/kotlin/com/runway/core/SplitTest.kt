@@ -28,6 +28,29 @@ class SplitTest {
     }
 
     @Test
+    fun payEachPersonWhoPaidForYou() {
+        // Punya paid 167.00 for all three; Vedant paid 90.00 for Vedant and Vishal only.
+        val ids = listOf("punya", "vedant", "vishal")
+        val bills = listOf(
+            Bill("punya", 16700, mapOf("punya" to 5566L, "vedant" to 5567L, "vishal" to 5567L)),
+            Bill("vedant", 9000, mapOf("vedant" to 4500L, "vishal" to 4500L)),
+        )
+        assertEquals(
+            setOf(Transfer("vedant", "punya", 5567), Transfer("vishal", "punya", 5567), Transfer("vishal", "vedant", 4500)),
+            Split.pairwise(bills, emptyList()).toSet(),
+        )
+        val paid = listOf(Settlement("vishal", "vedant", 4500))
+        assertEquals(2, Split.pairwise(bills, paid).size)
+        assertEquals(0L, Split.balances(ids, bills, emptyList()).values.sum())
+    }
+
+    @Test
+    fun owingEachOtherNetsOut() {
+        val bills = listOf(Bill("a", 1000, mapOf("b" to 1000L)), Bill("b", 400, mapOf("a" to 400L)))
+        assertEquals(listOf(Transfer("b", "a", 600)), Split.pairwise(bills, emptyList()))
+    }
+
+    @Test
     fun chainsAreSimplified() {
         // b owes a, c owes b: c can pay a directly.
         val bills = listOf(Bill("a", 1000, mapOf("b" to 1000L)), Bill("b", 1000, mapOf("c" to 1000L)))

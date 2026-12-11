@@ -683,8 +683,28 @@ private fun PaymentRow(view: GroupView, p: SPayment, onClick: () -> Unit) {
 
 // ---- add or edit a bill ----
 
+/** Only the person who added a bill can change or delete it; everyone else can only settle it. */
 @Composable
 fun BillScreen(view: GroupView, existing: SExpense?, onDone: () -> Unit, onBack: () -> Unit) {
+    if (existing == null || existing.createdBy == null || existing.createdBy == Online.userId) {
+        BillEditor(view, existing, onDone, onBack)
+        return
+    }
+    val adder = view.members.firstOrNull { it.userId == existing.createdBy }?.name ?: "Someone"
+    SubScreen(existing.what, onBack) { modifier ->
+        Column(modifier.fillMaxSize().padding(horizontal = Margin, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Line("Total", Money.format(existing.amount), strong = true)
+            Line("Paid by", view.name(existing.paidBy))
+            Section("Split") {
+                view.shares[existing.id].orEmpty().forEach { Line(view.name(it.memberId), Money.format(it.amount)) }
+            }
+            Muted("$adder added this bill, so only they can edit or delete it. You can settle what you owe from Settle up.")
+        }
+    }
+}
+
+@Composable
+private fun BillEditor(view: GroupView, existing: SExpense?, onDone: () -> Unit, onBack: () -> Unit) {
     val work = rememberWork()
     val members = view.members
     val oldShares = existing?.let { e -> view.shares[e.id].orEmpty().associate { it.memberId to it.amount } }.orEmpty()
@@ -874,20 +894,10 @@ fun SettleScreen(view: GroupView, startFrom: String, startTo: String, onBack: ()
                 if (view.transfers.size > 1) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionTitle("Pending payments")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        view.transfers.forEach { t -> Chip("${view.name(t.from)} → ${view.name(t.to)}", t.from == from && t.to == to) { pick(t.from, t.to) } }
+                        view.transfers.sortedBy { if (it.from == me?.id || it.to == me?.id) 0 else 1 }.forEach { t -> Chip("${view.name(t.from)} → ${view.name(t.to)}", t.from == from && t.to == to) { pick(t.from, t.to) } }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SectionTitle("Who pays")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        members.filter { it.id != to }.forEach { m -> Chip(view.name(m.id), m.id == from) { pick(m.id, to) } }
-                    }
-                    SectionTitle("Pays to")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        members.filter { it.id != from }.forEach { m -> Chip(view.name(m.id), m.id == to) { pick(from, m.id) } }
-                    }
-                }
-                AmountField(amountText, { amountText = it }, "Amount (any amount, not only what's owed)")
+                AmountField(amountText, { amountText = it }, "Amount (you can pay part of it)")
                 if (owed > 0 && amount > owed) Muted("That's more than the ${Money.format(owed)} owed.")
 
                 when {
