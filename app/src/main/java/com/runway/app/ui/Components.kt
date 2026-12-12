@@ -1,5 +1,15 @@
 package com.runway.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.OutlinedButton
@@ -92,10 +102,13 @@ fun Panel(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val press = remember { MutableInteractionSource() }
     Column(
         modifier.fillMaxWidth()
+            .appear()
+            .pressScale(press)
             .group()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(press, LocalIndication.current, onClick = onClick) else Modifier)
             .padding(14.dp),
         content = content,
     )
@@ -112,12 +125,18 @@ fun Nudge(
     onDismiss: () -> Unit = {},
     onClick: () -> Unit,
 ) {
+    val press = remember { MutableInteractionSource() }
+    // The warning stripe breathes, so a prompt is noticed without shouting.
+    val breathe by rememberInfiniteTransition(label = "nudge")
+        .animateFloat(1f, 0.35f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "stripe")
     Row(
         modifier.fillMaxWidth().height(IntrinsicSize.Min)
+            .appear()
+            .pressScale(press)
             .group(MaterialTheme.colorScheme.tertiaryContainer)
-            .clickable(onClick = onClick),
+            .clickable(press, LocalIndication.current, onClick = onClick),
     ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(pocket.warning))
+        Box(Modifier.width(3.dp).fillMaxHeight().graphicsLayer { alpha = breathe }.background(pocket.warning))
         Column(Modifier.weight(1f).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Muted(body)
@@ -166,8 +185,10 @@ fun Line(label: String, value: String, strong: Boolean = false) {
 /** A row that leads somewhere else. */
 @Composable
 fun MenuRow(icon: ImageVector, title: String, subtitle: String? = null, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 60.dp).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().pressScale(press).clickable(press, LocalIndication.current, onClick = onClick)
+            .heightIn(min = 60.dp).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBadge(icon)
@@ -183,12 +204,15 @@ fun MenuRow(icon: ImageVector, title: String, subtitle: String? = null, onClick:
 @Composable
 fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
     val shape = MaterialTheme.shapes.small
+    val press = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(if (selected) pocket.selected else MaterialTheme.colorScheme.surfaceContainerLow, label = "chip")
     Box(
         Modifier.padding(vertical = 4.dp)
+            .pressScale(press)
             .clip(shape)
-            .background(if (selected) pocket.selected else MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(fill)
             .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
-            .selectable(selected, role = Role.Checkbox, onClick = onClick)
+            .selectable(selected, press, LocalIndication.current, role = Role.Checkbox, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Text(
@@ -228,9 +252,11 @@ fun NameField(value: String, onChange: (String) -> Unit, label: String, modifier
 
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Button(
         onClick,
-        modifier.fillMaxWidth().height(52.dp),
+        modifier.fillMaxWidth().pressScale(press).height(52.dp),
+        interactionSource = press,
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(containerColor = pocket.brand, contentColor = pocket.onBrand),
@@ -242,9 +268,11 @@ fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean 
 /** The outlined button for anything that is not the main action. */
 @Composable
 fun SoftButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick,
-        modifier.fillMaxWidth().height(44.dp),
+        modifier.fillMaxWidth().pressScale(press).height(44.dp),
+        interactionSource = press,
         shape = MaterialTheme.shapes.medium,
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
@@ -352,8 +380,10 @@ fun TxnRow(txn: Txn, state: AppState, modifier: Modifier = Modifier, showDay: Bo
         timeLabel(txn.at),
     ).joinToString(" · ")
     val signed = signedAmount(txn)
+    val press = remember { MutableInteractionSource() }
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 60.dp).padding(vertical = 10.dp),
+        modifier.fillMaxWidth().pressScale(press).clickable(press, LocalIndication.current, onClick = onClick)
+            .heightIn(min = 60.dp).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBadge(txnIcon(txn), txnColor(txn))
@@ -382,7 +412,9 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(icon, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        val bob by rememberInfiniteTransition(label = "empty")
+            .animateFloat(0f, -8f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "bob")
+        Icon(icon, null, Modifier.size(28.dp).graphicsLayer { translationY = bob.dp.toPx() }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(
             body,

@@ -1,5 +1,17 @@
 package com.runway.app.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.animateFloatAsState
@@ -76,11 +88,16 @@ fun IconBadge(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary
  * Everything inside picks up colours that suit the block.
  */
 @Composable
-fun Headline(modifier: Modifier = Modifier, warning: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun Headline(
+    modifier: Modifier = Modifier,
+    warning: Boolean = false,
+    decoration: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit) {
     val fill = when {
         warning -> if (pocket.dark) Color(0xFF55221B) else Color(0xFF8F3326)
         else -> if (pocket.dark) Color(0xFF173B2B) else Color(0xFF17573B)
     }
+    val block by animateColorAsState(fill, tween(600), label = "headline")
     val soft = Color.White.copy(alpha = 0.76f)
     val colors = MaterialTheme.colorScheme.copy(
         primary = Color(0xFFC4EBD2),
@@ -91,7 +108,10 @@ fun Headline(modifier: Modifier = Modifier, warning: Boolean = false, content: @
     )
     MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
-            Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge).background(fill).padding(20.dp), content = content)
+            Column(
+                modifier.fillMaxWidth().appear().clip(MaterialTheme.shapes.extraLarge).background(block).then(decoration).padding(20.dp),
+                content = content,
+            )
         }
     }
 }
@@ -122,7 +142,7 @@ fun Bar(
     height: Dp = 3.dp,
 ) {
     val fraction = if (total > 0) (value.toFloat() / total).coerceIn(0f, 1f) else 0f
-    val shown by animateFloatAsState(fraction, tween(500), label = "bar")
+    val shown = grow(fraction)
     Box(modifier.fillMaxWidth().height(height).background(MaterialTheme.colorScheme.surfaceVariant)) {
         if (shown > 0f) Box(Modifier.fillMaxWidth(shown).height(height).background(color))
     }
@@ -154,7 +174,7 @@ fun Section(
     onAction: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth().appear()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (action != null) Text(
@@ -164,15 +184,17 @@ fun Section(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Column(Modifier.fillMaxWidth().group().padding(horizontal = 14.dp, vertical = 6.dp), content = content)
+        Column(Modifier.fillMaxWidth().group().animateContentSize().padding(horizontal = 14.dp, vertical = 6.dp), content = content)
     }
 }
 
 /** A shortcut: an icon over its name, with no box around it. */
 @Composable
 fun ActionTile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Column(
-        modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 2.dp),
+        modifier.pressScale(press).clip(MaterialTheme.shapes.medium)
+            .clickable(press, LocalIndication.current, onClick = onClick).padding(vertical = 14.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -185,7 +207,9 @@ fun ActionTile(icon: ImageVector, label: String, modifier: Modifier, onClick: ()
 private fun Modifier.choice(selected: Boolean): Modifier {
     val shape = MaterialTheme.shapes.medium
     return clip(shape)
-        .background(if (selected) pocket.selected else MaterialTheme.colorScheme.surfaceContainerLow)
+        .background(
+            animateColorAsState(if (selected) pocket.selected else MaterialTheme.colorScheme.surfaceContainerLow, label = "choice").value,
+        )
         .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, shape)
 }
 
@@ -258,13 +282,19 @@ fun TabBar(
             items.forEachIndexed { index, item ->
                 if (center != null && index == items.size / 2) CenterAction(center, Modifier.weight(1f), onCenter)
                 val on = index == selected
-                val ink = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                val ink by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, label = "tab")
+                val pop by animateFloatAsState(if (on) 1.18f else 1f, spring(dampingRatio = 0.4f), label = "tabPop")
+                val line by animateDpAsState(if (on) 22.dp else 0.dp, label = "tabLine")
                 Column(
                     Modifier.weight(1f).height(60.dp).selectable(on, role = Role.Tab) { onSelect(index) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(if (on) item.selectedIcon else item.icon, null, Modifier.size(24.dp), tint = ink)
+                    Box(Modifier.width(line).height(2.dp).background(MaterialTheme.colorScheme.primary))
+                    Icon(
+                        if (on) item.selectedIcon else item.icon, null,
+                        Modifier.size(24.dp).graphicsLayer { scaleX = pop; scaleY = pop }, tint = ink,
+                    )
                     Text(item.label, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
                 }
             }
@@ -275,15 +305,22 @@ fun TabBar(
 /** The raised round button in the middle of the tab bar, for the one thing worth reaching from anywhere. */
 @Composable
 private fun CenterAction(item: NavItem, modifier: Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    // A ring that drifts outwards, inviting a scan.
+    val ring by rememberInfiniteTransition(label = "scan")
+        .animateFloat(0f, 1f, infiniteRepeatable(tween(2200)), label = "ring")
+    val halo = pocket.brand
     Box(modifier.height(60.dp), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier.offset(y = (-18).dp)
                 .size(54.dp)
+                .drawBehind { drawCircle(halo.copy(alpha = 0.35f * (1f - ring)), size.minDimension / 2f * (1f + 0.35f * ring)) }
+                .pressScale(press)
                 .shadow(6.dp, CircleShape)
                 .clip(CircleShape)
                 .background(pocket.brand)
                 .border(4.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
-                .clickable(onClickLabel = item.label, role = Role.Button, onClick = onClick),
+                .clickable(press, LocalIndication.current, onClickLabel = item.label, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) { Icon(item.selectedIcon, item.label, Modifier.size(26.dp), tint = pocket.onBrand) }
         Text(

@@ -1,12 +1,19 @@
 package com.runway.app.ui
 
+import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import androidx.compose.ui.graphics.Path
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.animateContentSize
 import java.time.temporal.ChronoUnit
 import com.runway.core.Bills
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.AlertDialog
 import kotlin.math.sin
-import kotlin.math.cos
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
@@ -14,7 +21,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -201,12 +207,12 @@ fun HomeScreen(
                 ToolButton(Ic.Settings, "Settings") { go("settings") }
             }
         }
-        item(key = "balance") { BalanceCard(state, snapshot, go) }
+        item(key = "balance") { BalanceLine(snapshot) }
         item(key = "hero") {
             val runway = state.runway
             if (runway != null) RunwayNumber(runway) else DailyNumber(state, snapshot)
         }
-        item(key = "actions") { QuickActions(go) }
+        item(key = "actions") { Box(Modifier.appear(3)) { QuickActions(go) } }
 
         items(if (allPrompts) prompts else prompts.take(1), key = { it.key }) { prompt ->
             Nudge(
@@ -265,33 +271,34 @@ private fun DailyNumber(state: AppState, snapshot: Snapshot) {
         snapshot.spentToday > 0 -> 1f
         else -> 0f
     }
-    // Waking hours, 7 am to 11 pm: where the day is, so the gauge can say whether spending is ahead of it.
+    // Waking hours, 7 am to 11 pm: how far the day has gone, to compare with how far the money has.
     val now = remember(state.today) { LocalTime.now() }
     val dayShare = (((now.hour + now.minute / 60f) - 7f) / 16f).coerceIn(0f, 1f)
-    Headline(warning = over) {
+    Headline(warning = over, decoration = water(if (over) 0.06f else 1f - spentShare)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Eyebrow(if (over) "Over today's limit" else "Safe to spend today", Modifier.weight(1f))
-            if (!over && allowance > 0) {
-                Tag(if (spentShare <= dayShare + 0.05f) "On pace" else "Spending fast")
-            }
+            if (!over && allowance > 0) Tag(if (spentShare <= dayShare + 0.05f) "On pace" else "Spending fast")
         }
-        Gauge(
-            fuel = if (over) 0f else 1f - spentShare,
-            marker = 1f - dayShare,
-            over = over,
-            modifier = Modifier.fillMaxWidth().height(156.dp).padding(top = 8.dp),
-        ) {
-            Text(Money.format(left), style = MaterialTheme.typography.displayLarge, maxLines = 1)
-            Muted(if (over) "more than your ${Money.format(allowance)}" else "left of ${Money.format(allowance)}")
-        }
+        Text(
+            Money.format(left),
+            Modifier.padding(top = 20.dp),
+            style = MaterialTheme.typography.displayLarge.copy(fontSize = 56.sp, lineHeight = 62.sp),
+            maxLines = 1,
+        )
+        Muted(if (over) "more than your ${Money.format(allowance)}" else "left of ${Money.format(allowance)}")
 
-        Rule(Modifier.padding(top = 18.dp, bottom = 14.dp))
+        Spacer(Modifier.height(36.dp))
+        Race("Money used", spentShare, 200)
+        Spacer(Modifier.height(8.dp))
+        Race("Day gone", dayShare, 350)
+
         val note = when {
             snapshot.safeToSpend < 0 -> "${Money.format(-snapshot.safeToSpend)} short of essentials and reserve."
             snapshot.cycleEnded -> "Spreading what's left over 7 days."
             snapshot.daysLeft == 1 -> "Last day before your money arrives."
             else -> null
         }
+        Rule(Modifier.padding(top = 16.dp, bottom = 14.dp))
         Row {
             Stat(Money.format(snapshot.spentToday), "spent today", Modifier.weight(1f))
             Stat(Money.format(snapshot.tomorrowAllowance), "tomorrow", Modifier.weight(1f))
@@ -299,6 +306,45 @@ private fun DailyNumber(state: AppState, snapshot: Snapshot) {
         }
         if (note != null) Fact(note, Ic.CalendarMonth, Modifier.padding(top = 10.dp))
         if (snapshot.guardActive) Muted("Kept 20% lower for your first ${Ledger.GUARD_DAYS} days.", Modifier.padding(top = 8.dp))
+    }
+}
+
+/** One of two thin lines read against each other: the money should not be ahead of the day. */
+@Composable
+private fun Race(label: String, share: Float, delay: Int) {
+    val shown = grow(share, 900, delay)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Muted(label, Modifier.width(84.dp))
+        Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f))) {
+            Box(Modifier.fillMaxWidth(shown.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White))
+        }
+        Muted("${(share * 100).toInt()}%", Modifier.width(40.dp).padding(start = 8.dp))
+    }
+}
+
+/** The card holds water as deep as the share of today that is left; it drains as you spend. */
+@Composable
+private fun water(level: Float): Modifier {
+    val shown = grow(level.coerceIn(0f, 1f), 1400)
+    val phase by rememberInfiniteTransition(label = "water")
+        .animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(4200, easing = LinearEasing)), label = "wave")
+    return Modifier.drawBehind {
+        if (shown <= 0.001f) return@drawBehind
+        val surface = size.height * (1f - shown * 0.82f)
+        fun wave(shift: Float, swell: Float, alpha: Float) {
+            val path = Path()
+            path.moveTo(0f, size.height)
+            var x = 0f
+            while (x <= size.width + 8f) {
+                path.lineTo(x, surface + sin(x / size.width * 2 * PI.toFloat() * 1.3f + phase + shift) * swell)
+                x += 8f
+            }
+            path.lineTo(size.width, size.height)
+            path.close()
+            drawPath(path, Color.White.copy(alpha = alpha))
+        }
+        wave(0f, 7.dp.toPx(), 0.07f)
+        wave(2.2f, 5.dp.toPx(), 0.06f)
     }
 }
 
@@ -310,54 +356,6 @@ private fun Tag(text: String) {
         Modifier.clip(MaterialTheme.shapes.small).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
         style = MaterialTheme.typography.labelMedium,
     )
-}
-
-/**
- * A half-circle fuel gauge: the bright arc is what is left of today, and the white dot is where
- * the day is. Staying right of the dot means spending is keeping pace with the day.
- */
-@Composable
-private fun Gauge(fuel: Float, marker: Float, over: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    val shown by animateFloatAsState(fuel.coerceIn(0f, 1f), tween(800), label = "fuel")
-    val ink = MaterialTheme.colorScheme.primary
-    val warm = Color(0xFFFFC9B8)
-    Box(modifier, contentAlignment = Alignment.BottomCenter) {
-        Canvas(Modifier.matchParentSize()) {
-            val stroke = 14.dp.toPx()
-            val r = minOf(size.width / 2f, size.height) - stroke
-            val center = Offset(size.width / 2f, size.height - stroke / 2f)
-            val topLeft = Offset(center.x - r, center.y - r)
-            val box = Size(r * 2, r * 2)
-            // Quarter ticks just outside the arc.
-            for (i in 0..4) {
-                val angle = Math.toRadians(180.0 + 45.0 * i)
-                val inner = r + stroke * 0.9f
-                val outer = inner + 5.dp.toPx()
-                drawLine(
-                    Color.White.copy(alpha = 0.35f),
-                    Offset(center.x + inner * cos(angle).toFloat(), center.y + inner * sin(angle).toFloat()),
-                    Offset(center.x + outer * cos(angle).toFloat(), center.y + outer * sin(angle).toFloat()),
-                    strokeWidth = 1.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-            drawArc(
-                if (over) warm.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.16f),
-                180f, 180f, false, topLeft, box,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-            if (shown > 0.005f) {
-                drawArc(ink, 180f, 180f * shown, false, topLeft, box, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-            if (!over) {
-                val angle = Math.toRadians(180.0 + 180.0 * marker.coerceIn(0f, 1f))
-                val dot = Offset(center.x + r * cos(angle).toFloat(), center.y + r * sin(angle).toFloat())
-                drawCircle(Color.White, stroke * 0.42f, dot)
-                drawCircle(Color.Black.copy(alpha = 0.25f), stroke * 0.42f, dot, style = Stroke(1.dp.toPx()))
-            }
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) { content() }
-    }
 }
 
 @Composable
@@ -488,7 +486,7 @@ private fun LeftoverJar(state: AppState, snapshot: Snapshot, go: (String) -> Uni
 /** A jar outline that fills from the bottom. */
 @Composable
 private fun Jar(fill: Float, modifier: Modifier) {
-    val shown by animateFloatAsState(fill, tween(900), label = "jar")
+    val shown = grow(fill, 1200, 200)
     val glass = MaterialTheme.colorScheme.outline
     val liquid = pocket.positive
     Canvas(modifier) {
@@ -599,22 +597,22 @@ private fun greeting(): String = when (LocalTime.now().hour) {
     else -> "Good evening"
 }
 
-/** What is in the bank and in the wallet, on one line. A tap hides the amounts. */
+/** What is in the bank and in the wallet: one quiet line. A tap hides the amounts. */
 @Composable
-private fun BalanceCard(state: AppState, snapshot: Snapshot, go: (String) -> Unit) {
+private fun BalanceLine(snapshot: Snapshot) {
     var hidden by rememberSaveable { mutableStateOf(false) }
     fun shown(amount: Long) = if (hidden) "••••" else Money.format(amount)
+    val total = animatedAmount(snapshot.bank + snapshot.cash)
     Row(
-        Modifier.fillMaxWidth().group().clickable(onClickLabel = if (hidden) "Show amounts" else "Hide amounts") { hidden = !hidden }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().appear(1).clip(MaterialTheme.shapes.small)
+            .clickable(onClickLabel = if (hidden) "Show amounts" else "Hide amounts") { hidden = !hidden }
+            .animateContentSize()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Ic.AccountBalanceWallet, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text("Balance", style = MaterialTheme.typography.labelLarge)
-            Muted("Bank ${shown(snapshot.bank)} · Cash ${shown(snapshot.cash)}", Modifier)
-        }
-        Text(shown(animatedAmount(snapshot.bank + snapshot.cash)), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        Icon(Ic.AccountBalanceWallet, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(shown(total), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+        Muted("Bank ${shown(snapshot.bank)} · Cash ${shown(snapshot.cash)}", Modifier.weight(1f).padding(start = 10.dp))
     }
 }
 
@@ -628,11 +626,12 @@ private fun WeekSection(state: AppState, go: (String) -> Unit) {
     }
     val limit = state.dayWorth
     val total = spent.sum()
+    var picked by rememberSaveable { mutableStateOf(-1) }
     Section("Last 7 days", action = "All activity", onAction = { go("activity") }) {
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Text(Money.format(total), style = MaterialTheme.typography.titleLarge)
-                Muted("spent this week")
+                Text(Money.format(animatedAmount(if (picked >= 0) spent[picked] else total)), style = MaterialTheme.typography.titleLarge)
+                Muted(if (picked >= 0) "spent ${dayInSentence(days[picked], state.today)}" else "spent this week · tap a day")
             }
             if (limit > 0) {
                 val within = spent.count { it <= limit }
@@ -642,7 +641,7 @@ private fun WeekSection(state: AppState, go: (String) -> Unit) {
                 }
             }
         }
-        WeekBars(days, spent, limit, state.today, Modifier.padding(top = 16.dp, bottom = 8.dp))
+        WeekBars(days, spent, limit, state.today, picked, { picked = if (picked == it) -1 else it }, Modifier.padding(top = 16.dp, bottom = 8.dp))
         if (limit > 0) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(width = 14.dp, height = 2.dp).background(MaterialTheme.colorScheme.onSurfaceVariant))
@@ -654,7 +653,15 @@ private fun WeekSection(state: AppState, go: (String) -> Unit) {
 }
 
 @Composable
-private fun WeekBars(days: List<LocalDate>, spent: List<Long>, limit: Long, today: LocalDate, modifier: Modifier = Modifier) {
+private fun WeekBars(
+    days: List<LocalDate>,
+    spent: List<Long>,
+    limit: Long,
+    today: LocalDate,
+    picked: Int,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val top = maxOf(spent.maxOrNull() ?: 0L, limit, 1L).toFloat() * 1.1f
     val guide = MaterialTheme.colorScheme.onSurfaceVariant
     val calm = MaterialTheme.colorScheme.primary
@@ -676,14 +683,14 @@ private fun WeekBars(days: List<LocalDate>, spent: List<Long>, limit: Long, toda
         ) {
             days.forEachIndexed { i, day ->
                 val value = spent[i]
-                val fraction by animateFloatAsState((value / top).coerceIn(0f, 1f), tween(600), label = "day")
+                val fraction = grow((value / top).coerceIn(0f, 1f), 600, i * 70)
                 val color = when {
                     value == 0L -> empty
                     limit > 0 && value > limit -> over
-                    day == today -> calm
+                    picked == i || (picked < 0 && day == today) -> calm
                     else -> calm.copy(alpha = 0.45f)
                 }
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                Box(Modifier.weight(1f).fillMaxHeight().clickable { onPick(i) }, contentAlignment = Alignment.BottomCenter) {
                     Box(
                         Modifier.width(18.dp)
                             .fillMaxHeight(if (value == 0L) 0.02f else fraction.coerceAtLeast(0.04f))
@@ -724,7 +731,7 @@ private fun MonthCategories(state: AppState) {
     if (total <= 0) return
     Section("${state.today.format(DateTimeFormatter.ofPattern("MMMM"))} by category") {
         Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp).height(10.dp).clip(RoundedCornerShape(5.dp)),
+            Modifier.fillMaxWidth(grow(1f, 900).coerceAtLeast(0.01f)).padding(top = 12.dp, bottom = 8.dp).height(10.dp).clip(RoundedCornerShape(5.dp)),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             totals.forEach { (name, amount) ->

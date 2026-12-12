@@ -23,7 +23,7 @@ import androidx.compose.runtime.setValue
 
 /** One set of timings for the whole app: things arrive gently and leave quickly. */
 object Motion {
-    private val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+    val easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     private const val IN = 320
     private const val OUT = 200
 
@@ -55,11 +55,11 @@ object Motion {
 /** Counts from the old amount to the new one so a change is noticed. */
 @Composable
 fun animatedAmount(target: Long): Long {
-    var shown by remember { mutableLongStateOf(target) }
+    var shown by remember { mutableLongStateOf(0L) }
     LaunchedEffect(target) {
         val start = shown
         if (start != target) {
-            animate(0f, 1f, animationSpec = tween(500)) { fraction, _ ->
+            animate(0f, 1f, animationSpec = tween(700, easing = Motion.easing)) { fraction, _ ->
                 // Whole rupees while moving, so the decimals do not flicker.
                 shown = (start + ((target - start) * fraction.toDouble()).toLong()) / 100 * 100
             }
