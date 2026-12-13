@@ -154,7 +154,7 @@ fun HomeScreen(
             )
         }
         if (state.reviewDue) {
-            add(Prompt("week", "Your week in 60 seconds", "Where the money went, and one thing to try.", "See my week") { go("week") })
+            add(Prompt("week-review", "Your week in 60 seconds", "Where the money went, and one thing to try.", "See my week") { go("week") })
         }
         state.subscriptions(dismissedSubscriptions).firstOrNull()?.let { found ->
             val every = if (found.every == Frequency.MONTHLY) "monthly" else "weekly"
