@@ -13,8 +13,8 @@ android {
         applicationId = "com.runway.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.22.1"
+        versionCode = 29
+        versionName = "0.25.0"
     }
 
     buildTypes {
