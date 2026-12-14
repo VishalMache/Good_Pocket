@@ -204,6 +204,9 @@ fun SplitHomeScreen(go: (String) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { work.run { Splits.refresh() } }
     val data: SplitData? = Splits.data
 
+    var view by rememberSaveable { mutableStateOf("Groups") }
+    var showSettled by rememberSaveable { mutableStateOf(false) }
+
     SubScreen("Split", onBack, actions = { ToolButton(Ic.Redo, "Refresh") { work.run { Splits.refresh() } } }) { modifier ->
         LazyColumn(
             modifier.fillMaxSize(),
@@ -242,11 +245,26 @@ fun SplitHomeScreen(go: (String) -> Unit, onBack: () -> Unit) {
                         "Make one for your flat, a trip or a dinner, then share its code. Got a code from a friend? Tap Join with code.",
                     )
                 }
-                else -> item(key = "groups") {
-                    Section("Your groups") {
-                        data.groups.forEachIndexed { index, view ->
-                            if (index > 0) InsetDivider(48.dp)
-                            GroupRow(view) { go("split/${view.group.id}") }
+                else -> {
+                    item(key = "which") { Segmented(listOf("Groups", "Friends"), view, { it }) { view = it } }
+                    if (view == "Friends") {
+                        item(key = "friends") { FriendsBalances(data, go) }
+                    } else {
+                        // A group with nothing to settle and nothing spent yet is new, not finished.
+                        val (done, open) = data.groups.partition { it.mine == 0L && it.total > 0 }
+                        val shown = if (showSettled || open.isEmpty()) open + done else open
+                        item(key = "groups") {
+                            Section("Your groups") {
+                                shown.forEachIndexed { index, group ->
+                                    if (index > 0) InsetDivider(48.dp)
+                                    GroupRow(group) { go("split/${group.group.id}") }
+                                }
+                            }
+                        }
+                        if (open.isNotEmpty() && done.isNotEmpty()) item(key = "settled") {
+                            TextButton({ showSettled = !showSettled }) {
+                                Text(if (showSettled) "Hide settled groups" else "Show ${done.size} settled ${if (done.size == 1) "group" else "groups"}")
+                            }
                         }
                     }
                 }
@@ -266,7 +284,16 @@ private fun GroupRow(view: GroupView, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(view.group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Muted("${view.members.size} people · ${Money.format(view.total)} spent")
+            val me = view.me?.id
+            val lines = view.transfers.filter { it.from == me || it.to == me }
+            if (lines.isEmpty()) Muted("${view.members.size} people · ${Money.format(view.total)} spent")
+            lines.take(2).forEach { t ->
+                Muted(
+                    if (t.to == me) "${view.name(t.from)} owes you ${Money.format(t.amount)}"
+                    else "You owe ${view.name(t.to)} ${Money.format(t.amount)}",
+                )
+            }
+            if (lines.size > 2) Muted("and ${lines.size - 2} more")
         }
         Spacer(Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
@@ -504,6 +531,14 @@ fun GroupScreen(view: GroupView, today: LocalDate, go: (String) -> Unit, onBack:
                     )
                     if (mine != 0L) Text(Money.format(animatedAmount(abs(mine))), style = MaterialTheme.typography.displayLarge)
                     else Text("All settled up", style = MaterialTheme.typography.headlineLarge)
+                    val lines = view.transfers.filter { it.from == me?.id || it.to == me?.id }
+                    if (lines.isNotEmpty()) Rule(Modifier.padding(vertical = 10.dp))
+                    lines.take(3).forEach { t ->
+                        Muted(
+                            if (t.to == me?.id) "${view.name(t.from)} owes you ${Money.format(t.amount)}"
+                            else "You owe ${view.name(t.to)} ${Money.format(t.amount)}",
+                        )
+                    }
                     Fact("${view.members.size} people · ${Money.format(view.total)} spent in total", Ic.Group, Modifier.padding(top = 8.dp))
                 }
             }
@@ -526,20 +561,23 @@ fun GroupScreen(view: GroupView, today: LocalDate, go: (String) -> Unit, onBack:
                 }
             }
             item(key = "problem") { Problem(work.error) }
-            item(key = "tabs") { Segmented(listOf("Bills", "Balances"), tab, { it }) { tab = it } }
+            item(key = "tabs") { Segmented(listOf("Bills", "Balances", "Totals"), tab, { it }) { tab = it } }
 
             if (tab == "Bills") {
                 val all: List<GroupItem> = (view.expenses.map { Spent(it) } + view.payments.map { Paid(it) }).sortedByDescending { it.at }
                 if (all.isEmpty()) item(key = "none") {
                     EmptyState(Ic.ReceiptLong, "No bills yet", "Add the first one and GoPo splits it for everyone.")
                 }
-                all.groupBy { Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate() }.forEach { (day, items) ->
-                    item(key = "day-$day") {
+                all.groupBy { monthLabel(it.at) }.forEach { (month, items) ->
+                    item(key = "month-$month") {
                         Column {
-                            Text(dayLabel(day, today), Modifier.padding(start = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium)
+                            Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 8.dp)) {
+                                Text(month, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                Muted(Money.format(items.filterIsInstance<Spent>().sumOf { it.expense.amount }))
+                            }
                             Column(Modifier.fillMaxWidth().group().padding(horizontal = 14.dp, vertical = 4.dp)) {
                                 items.forEachIndexed { index, item ->
-                                    if (index > 0) InsetDivider(48.dp)
+                                    if (index > 0) InsetDivider(42.dp)
                                     when (item) {
                                         is Spent -> ExpenseRow(view, item.expense) { go("split/$id/bill?expenseId=${item.expense.id}") }
                                         is Paid -> PaymentRow(view, item.payment) { undo = item.payment }
@@ -549,6 +587,8 @@ fun GroupScreen(view: GroupView, today: LocalDate, go: (String) -> Unit, onBack:
                         }
                     }
                 }
+            } else if (tab == "Totals") {
+                item(key = "totals") { GroupTotals(view) }
             } else {
                 item(key = "transfers") {
                     Section("Who pays whom") {
@@ -589,29 +629,7 @@ fun GroupScreen(view: GroupView, today: LocalDate, go: (String) -> Unit, onBack:
                         }
                     }
                 }
-                item(key = "people") {
-                    Section("Everyone") {
-                        view.members.forEachIndexed { index, m ->
-                            if (index > 0) InsetDivider(48.dp)
-                            val net = view.balances[m.id] ?: 0
-                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Avatar(m.name)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(if (m.id == me?.id) "${m.name} (you)" else m.name, style = MaterialTheme.typography.titleSmall)
-                                    Muted(
-                                        listOfNotNull(
-                                            "Not joined yet".takeIf { !m.joined },
-                                            "Admin".takeIf { m.isAdmin },
-                                            if (m.upi.isNotBlank()) "UPI added" else "No UPI ID",
-                                        ).joinToString(" · "),
-                                    )
-                                }
-                                Text(balanceText(net), style = MaterialTheme.typography.labelLarge, color = balanceColor(net))
-                            }
-                        }
-                    }
-                }
+                item(key = "people") { GroupBalances(view) }
             }
         }
     }
@@ -633,35 +651,6 @@ fun GroupScreen(view: GroupView, today: LocalDate, go: (String) -> Unit, onBack:
             },
             dismissButton = { if (mayUndo) TextButton({ undo = null }) { Text("Keep") } },
         )
-    }
-}
-
-@Composable
-private fun ExpenseRow(view: GroupView, expense: SExpense, onClick: () -> Unit) {
-    val effect = view.myEffect(expense)
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 60.dp).padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconBadge(categoryIcon(expense.category) ?: Ic.Receipt, categoryColor(expense.category))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(expense.what, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Muted("${view.name(expense.paidBy)} paid ${Money.format(expense.amount)}")
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                when {
-                    effect > 0 -> "you lent"
-                    effect < 0 -> "you borrowed"
-                    else -> "not involved"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = balanceColor(effect),
-            )
-            if (effect != 0L) Text(Money.format(abs(effect)), style = MaterialTheme.typography.titleSmall, color = balanceColor(effect))
-        }
     }
 }
 
@@ -713,7 +702,10 @@ private fun BillEditor(view: GroupView, existing: SExpense?, onDone: () -> Unit,
     var category by rememberSaveable { mutableStateOf(existing?.category ?: "Other") }
     var picked by rememberSaveable { mutableStateOf(existing != null) }
     var paidBy by rememberSaveable { mutableStateOf(existing?.paidBy ?: view.me?.id ?: members.first().id) }
-    var exact by rememberSaveable { mutableStateOf(existing?.mode == "EXACT") }
+    var how by rememberSaveable { mutableStateOf(if (existing?.mode == "EXACT") "Exact" else "Equal") }
+    val exact = how == "Exact"
+    val shareCounts = remember { mutableStateMapOf<String, Int>().apply { members.forEach { put(it.id, 1) } } }
+    val percents = remember { mutableStateMapOf<String, String>() }
     val included = remember { mutableStateListOf<String>().apply { addAll(if (existing != null) oldShares.keys else members.map { it.id }) } }
     val parts = remember {
         mutableStateMapOf<String, String>().apply { if (existing?.mode == "EXACT") oldShares.forEach { (k, v) -> put(k, Money.plain(v)) } }
@@ -725,8 +717,18 @@ private fun BillEditor(view: GroupView, existing: SExpense?, onDone: () -> Unit,
     val equalParts = Split.equal(amount, chosen)
     val exactParts = members.associate { it.id to (Money.parse(parts[it.id].orEmpty()) ?: 0L) }.filterValues { it > 0 }
     val assigned = exactParts.values.sum()
-    val finalParts = if (exact) exactParts else equalParts
-    val valid = amount > 0 && what.isNotBlank() && finalParts.isNotEmpty() && (!exact || assigned == amount) && !work.busy
+    // Percentages are kept in hundredths, which is what Money.parse gives for "33.33".
+    val hundredths = members.associate { it.id to (Money.parse(percents[it.id].orEmpty()) ?: 0L) }
+    val percentTotal = hundredths.values.sum()
+    val weightParts = Split.byWeights(amount, if (how == "Shares") members.associate { it.id to (shareCounts[it.id] ?: 0).toLong() } else hundredths)
+        .filterValues { it > 0 }
+    val finalParts = when (how) {
+        "Equal" -> equalParts
+        "Exact" -> exactParts
+        else -> weightParts
+    }
+    val valid = amount > 0 && what.isNotBlank() && finalParts.isNotEmpty() && (!exact || assigned == amount) &&
+        (how != "Percent" || percentTotal == 10000L) && !work.busy
     fun label(m: SMember) = if (m.id == view.me?.id) "You" else m.name
 
     SubScreen(
@@ -768,11 +770,11 @@ private fun BillEditor(view: GroupView, existing: SExpense?, onDone: () -> Unit,
                 }
 
                 SectionTitle("Split")
-                Segmented(listOf(false, true), exact, { if (it) "Exact amounts" else "Equally" }) { exact = it }
+                Segmented(listOf("Equal", "Shares", "Percent", "Exact"), how, { it }) { how = it }
                 Column(Modifier.fillMaxWidth().group().padding(horizontal = 14.dp, vertical = 4.dp)) {
                     members.forEachIndexed { index, m ->
                         if (index > 0) InsetDivider(48.dp)
-                        if (!exact) {
+                        if (how == "Equal") {
                             val on = m.id in included
                             Row(
                                 Modifier.fillMaxWidth().clickable { if (on) included.remove(m.id) else included.add(m.id) }
@@ -792,6 +794,34 @@ private fun BillEditor(view: GroupView, existing: SExpense?, onDone: () -> Unit,
                                     tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                 )
                             }
+                        } else if (how == "Shares") {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(m.name)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(label(m), style = MaterialTheme.typography.titleSmall)
+                                    Muted(Money.format(weightParts[m.id] ?: 0))
+                                }
+                                Stepper(shareCounts[m.id] ?: 0) { shareCounts[m.id] = it }
+                            }
+                        } else if (how == "Percent") {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(m.name)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(label(m), style = MaterialTheme.typography.titleSmall)
+                                    Muted(Money.format(weightParts[m.id] ?: 0))
+                                }
+                                OutlinedTextField(
+                                    value = percents[m.id].orEmpty(),
+                                    onValueChange = { typed -> if (typed.length <= 5 && typed.all { it.isDigit() || it == '.' }) percents[m.id] = typed },
+                                    suffix = { Text("%") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.width(110.dp),
+                                )
+                            }
                         } else {
                             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Avatar(m.name)
@@ -804,8 +834,12 @@ private fun BillEditor(view: GroupView, existing: SExpense?, onDone: () -> Unit,
                 }
                 when {
                     amount == 0L -> Muted("Enter the total first.")
-                    !exact && chosen.isEmpty() -> Text("Pick at least one person.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    !exact -> Muted("${Money.format(amount)} split between ${chosen.size}: about ${Money.format(amount / chosen.size)} each.")
+                    how == "Shares" && weightParts.isEmpty() -> Text("Give at least one person a share.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    how == "Shares" -> Muted("Split by shares. Someone with 2 pays twice as much as someone with 1.")
+                    how == "Percent" && percentTotal != 10000L -> Text("The percentages add to ${Money.plain(percentTotal)}. They need to add to 100.", color = pocket.warning, style = MaterialTheme.typography.bodySmall)
+                    how == "Percent" -> Muted("Adds up to 100%.")
+                    how == "Equal" && chosen.isEmpty() -> Text("Pick at least one person.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    how == "Equal" -> Muted("${Money.format(amount)} split between ${chosen.size}: about ${Money.format(amount / chosen.size)} each.")
                     assigned < amount -> Text("${Money.format(amount - assigned)} still to assign.", color = pocket.warning, style = MaterialTheme.typography.bodySmall)
                     assigned > amount -> Text("${Money.format(assigned - amount)} more than the total.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     else -> Muted("Adds up to ${Money.format(amount)}.")
@@ -815,7 +849,7 @@ private fun BillEditor(view: GroupView, existing: SExpense?, onDone: () -> Unit,
             }
             PrimaryButton(if (work.busy) "Saving..." else "Save", Modifier.padding(horizontal = Margin, vertical = 12.dp), enabled = valid) {
                 work.run {
-                    Splits.saveExpense(view.group.id, existing?.id, what.trim(), amount, paidBy, category, if (exact) "EXACT" else "EQUAL", finalParts)
+                    Splits.saveExpense(view.group.id, existing?.id, what.trim(), amount, paidBy, category, if (how == "Equal") "EQUAL" else "EXACT", finalParts)
                     onDone()
                 }
             }

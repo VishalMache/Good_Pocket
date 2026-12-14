@@ -1,5 +1,8 @@
 package com.runway.app.online
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -126,25 +129,36 @@ object Splits {
         }
         loading = true
         try {
-            val groups = Online.rows("split_groups?select=id,name,invite_code,joining_open&order=created_at.desc").objects()
+            // The five tables are asked for together, so the wait is the slowest one, not all of them added up.
+            // Signing in again is settled by the first read, before the rest go out.
+            val groupRows = Online.rows("split_groups?select=id,name,invite_code,joining_open&order=created_at.desc")
+            val (memberRows, expenseRows, shareRows, paymentRows) = coroutineScope {
+                listOf(
+                    "split_members?select=*&order=created_at.asc",
+                    "split_expenses?select=*&order=spent_at.desc",
+                    "split_shares?select=*",
+                    "split_payments?select=*&order=created_at.desc",
+                ).map { async { Online.rows(it) } }.awaitAll()
+            }
+            val groups = groupRows.objects()
                 .map { SGroup(it.getString("id"), it.getString("name"), it.getString("invite_code"), it.getBoolean("joining_open")) }
-            val members = Online.rows("split_members?select=*&order=created_at.asc").objects().map {
+            val members = memberRows.objects().map {
                 SMember(
                     it.getString("id"), it.getString("group_id"), it.text("user_id"), it.getString("name"),
                     it.getString("upi"), it.getString("phone"), it.getBoolean("is_admin"),
                 )
             }
-            val expenses = Online.rows("split_expenses?select=*&order=spent_at.desc").objects().map {
+            val expenses = expenseRows.objects().map {
                 SExpense(
                     it.getString("id"), it.getString("group_id"), it.getString("what"), it.getLong("amount"),
                     it.getString("paid_by"), it.getString("category"), it.getString("mode"), time(it.getString("spent_at")),
                     it.text("created_by"),
                 )
             }
-            val shares = Online.rows("split_shares?select=*").objects()
+            val shares = shareRows.objects()
                 .map { SShare(it.getString("expense_id"), it.getString("member_id"), it.getLong("amount")) }
                 .groupBy { it.expenseId }
-            val payments = Online.rows("split_payments?select=*&order=created_at.desc").objects().map {
+            val payments = paymentRows.objects().map {
                 SPayment(
                     it.getString("id"), it.getString("group_id"), it.getString("from_member"), it.getString("to_member"),
                     it.getLong("amount"), it.getBoolean("via_upi"), it.text("created_by"), time(it.getString("created_at")),

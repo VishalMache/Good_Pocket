@@ -18,6 +18,24 @@ object Split {
         return members.withIndex().associate { (i, id) -> id to each + if (i < spare) 1 else 0 }
     }
 
+    /**
+     * Splits [amount] in proportion to each member's weight: shares, or hundredths of a percent.
+     * Paise left over go one each to those who lost most to rounding down. Weights of zero get nothing.
+     */
+    fun byWeights(amount: Long, weights: Map<String, Long>): Map<String, Long> {
+        val used = weights.filterValues { it > 0 }
+        val total = used.values.sum()
+        if (total <= 0) return emptyMap()
+        val parts = used.mapValues { amount * it.value / total }.toMutableMap()
+        var spare = amount - parts.values.sum()
+        for ((id, _) in used.entries.sortedByDescending { amount * it.value % total }) {
+            if (spare <= 0) break
+            parts[id] = parts.getValue(id) + 1
+            spare--
+        }
+        return parts
+    }
+
     /** What each member gets back (positive) or still owes (negative). Always sums to zero. */
     fun balances(members: List<String>, bills: List<Bill>, settlements: List<Settlement>): Map<String, Long> {
         val net = members.associateWith { 0L }.toMutableMap()

@@ -56,4 +56,12 @@ class SplitTest {
         val bills = listOf(Bill("a", 1000, mapOf("b" to 1000L)), Bill("b", 1000, mapOf("c" to 1000L)))
         assertEquals(listOf(Transfer("c", "a", 1000)), Split.simplify(Split.balances(listOf("a", "b", "c"), bills, emptyList())))
     }
+
+    @Test
+    fun weightsAlwaysAddUpToTheBill() {
+        val parts = Split.byWeights(10000, mapOf("a" to 2L, "b" to 1L, "c" to 0L))
+        assertEquals(mapOf("a" to 6667L, "b" to 3333L), parts)
+        assertEquals(100L, Split.byWeights(100, mapOf("a" to 1L, "b" to 1L, "c" to 1L)).values.sum())
+        assertEquals(emptyMap<String, Long>(), Split.byWeights(100, mapOf("a" to 0L)))
+    }
 }
