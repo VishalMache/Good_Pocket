@@ -1,5 +1,11 @@
 package com.runway.app.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -116,7 +122,7 @@ fun TickDial(share: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Seven days of spending. Tap a day to see what made it up. */
+/** Seven days of spending as one line. Tap or slide along it to read a day. */
 @Composable
 fun WeekSection(state: AppState, go: (String) -> Unit) {
     val days = remember(state.today) { (6 downTo 0).map { state.today.minusDays(it.toLong()) } }
@@ -124,87 +130,120 @@ fun WeekSection(state: AppState, go: (String) -> Unit) {
     val spent = days.map { day -> byDay[day]?.sumOf { it.amount } ?: 0L }
     val limit = state.dayWorth
     var picked by rememberSaveable { mutableStateOf(6) }
-    val rise = once(800)
-    val top = maxOf(spent.maxOrNull() ?: 0L, limit, 1L) * 1.08f
+    val reveal = once(900)
+    // The marker glides between days; it is read only while drawing.
+    val marker = remember { Animatable(picked.toFloat()) }
+    LaunchedEffect(picked) { marker.animateTo(picked.toFloat(), tween(250, easing = FastOutSlowInEasing)) }
+    val top = maxOf(spent.maxOrNull() ?: 0L, limit, 1L) * 1.15f
+    val total = spent.sum()
 
     val calm = MaterialTheme.colorScheme.primary
     val over = pocket.warning
-    val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    val guide = MaterialTheme.colorScheme.onSurfaceVariant
+    val surface = MaterialTheme.colorScheme.surfaceContainerLow
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
 
     Section("Last 7 days", action = "All activity", onAction = { go("activity") }) {
+        Row(Modifier.padding(top = 10.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(Money.format(total), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Muted("this week · ${Money.format(total / 700 * 100)} a day")
+            }
+            if (limit > 0) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("${spent.count { it <= limit }}/7", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = calm)
+                    Muted("days within limit")
+                }
+            }
+        }
+
+        Canvas(
+            Modifier.fillMaxWidth().height(140.dp).padding(top = 14.dp)
+                .pointerInput(Unit) { detectTapGestures { picked = (it.x / size.width * 7).toInt().coerceIn(0, 6) } }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ -> picked = (change.position.x / size.width * 7).toInt().coerceIn(0, 6) }
+                },
+        ) {
+            val cell = size.width / 7f
+            val floor = size.height - 6.dp.toPx()
+            fun x(i: Float) = cell * (i + 0.5f)
+            fun y(amount: Long) = floor - (floor - 6.dp.toPx()) * (amount / top)
+            val points = spent.mapIndexed { i, amount -> Offset(x(i.toFloat()), y(amount)) }
+            // Flat handles keep the curve from dipping below a day with nothing spent.
+            val line = Path().apply {
+                moveTo(points[0].x, points[0].y)
+                for (i in 1 until points.size) {
+                    val from = points[i - 1]
+                    val to = points[i]
+                    cubicTo(from.x + cell / 2f, from.y, to.x - cell / 2f, to.y, to.x, to.y)
+                }
+            }
+            val fill = Path().apply {
+                addPath(line)
+                lineTo(points.last().x, floor)
+                lineTo(points.first().x, floor)
+                close()
+            }
+            drawLine(quiet.copy(alpha = 0.18f), Offset(0f, floor), Offset(size.width, floor), 1.dp.toPx())
+            if (limit > 0) {
+                drawLine(
+                    quiet.copy(alpha = 0.55f), Offset(0f, y(limit)), Offset(size.width, y(limit)), 1.2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
+                )
+            }
+            val at = x(marker.value)
+            drawLine(calm.copy(alpha = 0.3f), Offset(at, 0f), Offset(at, floor), 2.dp.toPx(), StrokeCap.Round)
+            // The line draws itself from left to right.
+            clipRect(right = size.width * reveal.value) {
+                drawPath(fill, Brush.verticalGradient(listOf(calm.copy(alpha = 0.28f), calm.copy(alpha = 0.02f))))
+                drawPath(line, calm, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+                points.forEachIndexed { i, point ->
+                    val ink = if (limit > 0 && spent[i] > limit) over else calm
+                    val big = i == picked
+                    drawCircle(ink, if (big) 7.dp.toPx() else 4.dp.toPx(), point)
+                    drawCircle(surface, if (big) 3.dp.toPx() else 2.dp.toPx(), point)
+                }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp)) {
+            days.forEachIndexed { i, date ->
+                val on = i == picked
+                Column(
+                    Modifier.weight(1f).padding(horizontal = 2.dp).clip(MaterialTheme.shapes.medium)
+                        .background(if (on) calm else Color.Transparent)
+                        .clickable { picked = i }.padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val ink = if (on) MaterialTheme.colorScheme.onPrimary else quiet
+                    Text(date.dayOfWeek.getDisplayName(DayStyle.SHORT, Locale.getDefault()), style = MaterialTheme.typography.labelSmall, color = ink, maxLines = 1)
+                    Text(
+                        date.dayOfMonth.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        Rule()
         val day = days[picked]
         val value = spent[picked]
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                Text(Money.format(value), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Muted("spent ${dayInSentence(day, state.today)}")
-            }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${Money.format(value)} spent ${dayInSentence(day, state.today)}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             if (limit > 0 && value > 0) {
                 val gap = limit - value
                 val ink = if (gap >= 0) calm else over
                 Text(
                     if (gap >= 0) "${Money.format(gap)} under" else "${Money.format(-gap)} over",
-                    Modifier.clip(CircleShape).background(ink.copy(alpha = 0.13f)).padding(horizontal = 10.dp, vertical = 5.dp),
+                    Modifier.clip(CircleShape).background(ink.copy(alpha = 0.13f)).padding(horizontal = 10.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelMedium, color = ink,
                 )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
-            days.forEachIndexed { i, date ->
-                val on = i == picked
-                val amount = spent[i]
-                val color = when {
-                    limit > 0 && amount > limit -> over
-                    else -> calm
-                }.copy(alpha = if (on) 1f else 0.38f)
-                Column(
-                    Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable { picked = i },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(
-                        Modifier.size(width = 22.dp, height = 116.dp).drawBehind {
-                            val round = CornerRadius(size.width / 2f)
-                            drawRoundRect(track, cornerRadius = round)
-                            if (amount > 0) {
-                                // Each bar starts a little after the one before it.
-                                val grown = ((rise.value * 1.6f) - i * 0.1f).coerceIn(0f, 1f)
-                                val tall = maxOf(size.height * (amount / top), size.width) * grown
-                                drawRoundRect(color, Offset(0f, size.height - tall), Size(size.width, tall), round)
-                            }
-                            if (limit > 0) {
-                                val y = size.height * (1f - limit / top)
-                                drawLine(
-                                    guide.copy(alpha = 0.7f), Offset(-10.dp.toPx(), y), Offset(size.width + 10.dp.toPx(), y),
-                                    strokeWidth = 1.2.dp.toPx(),
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())),
-                                )
-                            }
-                        },
-                    )
-                    Box(
-                        Modifier.padding(top = 8.dp, bottom = 4.dp).size(26.dp).clip(CircleShape)
-                            .background(if (on) calm else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            date.dayOfWeek.getDisplayName(DayStyle.NARROW, Locale.getDefault()),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (on) MaterialTheme.colorScheme.onPrimary else guide,
-                        )
-                    }
-                }
-            }
-        }
-        if (limit > 0) Muted("Dashed line: your daily limit, ${Money.format(limit)}", Modifier.padding(top = 2.dp, bottom = 6.dp))
-        Rule()
         val list = byDay[day].orEmpty().sortedByDescending { it.at }
-        if (list.isEmpty()) {
-            Muted("Nothing spent ${dayInSentence(day, state.today)}.", Modifier.padding(vertical = 12.dp))
-        } else {
-            list.take(3).forEach { txn -> TxnRow(txn, state, showDay = false) { go("add?txnId=${txn.id}") } }
-            if (list.size > 3) Muted("and ${list.size - 3} more in All activity", Modifier.padding(bottom = 8.dp))
-        }
+        list.take(3).forEach { txn -> TxnRow(txn, state, showDay = false) { go("add?txnId=${txn.id}") } }
+        if (list.size > 3) Muted("and ${list.size - 3} more in All activity", Modifier.padding(bottom = 8.dp))
+        if (list.isEmpty()) Muted("No spends recorded.", Modifier.padding(vertical = 8.dp))
+        if (limit > 0) Muted("Dashed line: daily limit ${Money.format(limit)}", Modifier.padding(bottom = 6.dp))
     }
 }
 
