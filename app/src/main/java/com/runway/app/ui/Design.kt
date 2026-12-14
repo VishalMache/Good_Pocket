@@ -1,5 +1,16 @@
 package com.runway.app.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.animateFloatAsState
@@ -264,7 +275,22 @@ fun TabBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(if (on) item.selectedIcon else item.icon, null, Modifier.size(24.dp), tint = ink)
+                    val pop = remember { Animatable(1f) }
+                    LaunchedEffect(on) {
+                        if (on) {
+                            pop.snapTo(0.7f)
+                            pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+                        }
+                    }
+                    Box(
+                        Modifier.clip(CircleShape).background(if (on) pocket.selected else Color.Transparent)
+                            .padding(horizontal = 16.dp, vertical = 3.dp),
+                    ) {
+                        Icon(
+                            if (on) item.selectedIcon else item.icon, null,
+                            Modifier.size(22.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }, tint = ink,
+                        )
+                    }
                     Text(item.label, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1)
                 }
             }
@@ -272,20 +298,21 @@ fun TabBar(
     }
 }
 
-/** The raised round button in the middle of the tab bar, for the one thing worth reaching from anywhere. */
+/** The raised button in the middle of the tab bar, for the one thing worth reaching from anywhere. */
 @Composable
 private fun CenterAction(item: NavItem, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
     Box(modifier.height(60.dp), contentAlignment = Alignment.TopCenter) {
         Box(
-            Modifier.offset(y = (-18).dp)
-                .size(54.dp)
-                .shadow(6.dp, CircleShape)
-                .clip(CircleShape)
+            Modifier.offset(y = (-20).dp)
+                .size(58.dp)
+                .shadow(6.dp, shape)
+                .clip(shape)
                 .background(pocket.brand)
-                .border(4.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                .border(3.dp, MaterialTheme.colorScheme.surfaceContainerLow, shape)
                 .clickable(onClickLabel = item.label, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
-        ) { Icon(item.selectedIcon, item.label, Modifier.size(26.dp), tint = pocket.onBrand) }
+        ) { ScanGlyph(pocket.onBrand, Modifier.size(30.dp)) }
         Text(
             item.label,
             Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
@@ -293,6 +320,37 @@ private fun CenterAction(item: NavItem, modifier: Modifier, onClick: () -> Unit)
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
+    }
+}
+
+/** Four viewfinder corners, a small code inside, and a line that passes over it now and then. */
+@Composable
+private fun ScanGlyph(color: Color, modifier: Modifier) {
+    val pass = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(3500)
+            pass.snapTo(0f)
+            pass.animateTo(1f, tween(900))
+            pass.snapTo(0f)
+        }
+    }
+    Canvas(modifier) {
+        val w = size.width
+        val line = 2.4.dp.toPx()
+        val arm = w * 0.28f
+        listOf(0f to 0f, w to 0f, 0f to w, w to w).forEach { (x, y) ->
+            val dx = if (x == 0f) arm else -arm
+            val dy = if (y == 0f) arm else -arm
+            drawLine(color, Offset(x, y), Offset(x + dx, y), line, StrokeCap.Round)
+            drawLine(color, Offset(x, y), Offset(x, y + dy), line, StrokeCap.Round)
+        }
+        val dot = w * 0.16f
+        listOf(0.3f to 0.3f, 0.54f to 0.3f, 0.3f to 0.54f, 0.56f to 0.56f).forEach { (x, y) ->
+            drawRect(color, Offset(w * x, w * y), Size(dot, dot))
+        }
+        val at = pass.value
+        if (at > 0f) drawLine(color, Offset(w * 0.08f, w * at), Offset(w * 0.92f, w * at), line, StrokeCap.Round)
     }
 }
 

@@ -1,5 +1,11 @@
 package com.runway.app.ui
 
+import com.adamglin.phosphoricons.fill.Flag as FillFlag
+import com.adamglin.phosphoricons.fill.Users as FillUsers
+import com.adamglin.phosphoricons.fill.Receipt as FillReceipt
+import com.adamglin.phosphoricons.regular.Flag as RegularFlag
+import com.adamglin.phosphoricons.regular.Users as RegularUsers
+import com.adamglin.phosphoricons.regular.Receipt as RegularReceipt
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Duotone
@@ -34,10 +40,7 @@ import com.adamglin.phosphoricons.duotone.Storefront as DuotoneStorefront
 import com.adamglin.phosphoricons.duotone.UsersThree as DuotoneUsersthree
 import com.adamglin.phosphoricons.duotone.User as DuotoneUser
 import com.adamglin.phosphoricons.duotone.Wallet as DuotoneWallet
-import com.adamglin.phosphoricons.fill.ArrowsLeftRight as FillArrowsleftright
 import com.adamglin.phosphoricons.fill.House as FillHouse
-import com.adamglin.phosphoricons.fill.Target as FillTarget
-import com.adamglin.phosphoricons.fill.UsersThree as FillUsersthree
 import com.adamglin.phosphoricons.regular.ArrowDownLeft as RegularArrowdownleft
 import com.adamglin.phosphoricons.regular.ArrowLeft as RegularArrowleft
 import com.adamglin.phosphoricons.regular.ArrowsLeftRight as RegularArrowsleftright
@@ -55,9 +58,7 @@ import com.adamglin.phosphoricons.regular.House as RegularHouse
 import com.adamglin.phosphoricons.regular.MagnifyingGlass as RegularMagnifyingglass
 import com.adamglin.phosphoricons.regular.PencilSimple as RegularPencilsimple
 import com.adamglin.phosphoricons.regular.Plus as RegularPlus
-import com.adamglin.phosphoricons.regular.Target as RegularTarget
 import com.adamglin.phosphoricons.regular.Trash as RegularTrash
-import com.adamglin.phosphoricons.regular.UsersThree as RegularUsersthree
 import com.adamglin.phosphoricons.regular.X as RegularX
 import com.adamglin.phosphoricons.duotone.Microphone as DuotoneMicrophone
 import com.adamglin.phosphoricons.regular.CaretLeft as RegularCaretleft
@@ -120,10 +121,10 @@ object Ic {
     val WorkspacePremium: ImageVector get() = PhosphorIcons.Duotone.DuotoneSealcheck
     val TabHome: ImageVector get() = PhosphorIcons.Regular.RegularHouse
     val TabHomeOn: ImageVector get() = PhosphorIcons.Fill.FillHouse
-    val TabActivity: ImageVector get() = PhosphorIcons.Regular.RegularArrowsleftright
-    val TabActivityOn: ImageVector get() = PhosphorIcons.Fill.FillArrowsleftright
-    val TabPeople: ImageVector get() = PhosphorIcons.Regular.RegularUsersthree
-    val TabPeopleOn: ImageVector get() = PhosphorIcons.Fill.FillUsersthree
-    val TabGoals: ImageVector get() = PhosphorIcons.Regular.RegularTarget
-    val TabGoalsOn: ImageVector get() = PhosphorIcons.Fill.FillTarget
+    val TabActivity: ImageVector get() = PhosphorIcons.Regular.RegularReceipt
+    val TabActivityOn: ImageVector get() = PhosphorIcons.Fill.FillReceipt
+    val TabPeople: ImageVector get() = PhosphorIcons.Regular.RegularUsers
+    val TabPeopleOn: ImageVector get() = PhosphorIcons.Fill.FillUsers
+    val TabGoals: ImageVector get() = PhosphorIcons.Regular.RegularFlag
+    val TabGoalsOn: ImageVector get() = PhosphorIcons.Fill.FillFlag
 }
