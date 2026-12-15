@@ -11,6 +11,8 @@ import com.runway.app.data.MIGRATION_3_4
 import com.runway.app.data.MIGRATION_4_6
 import com.runway.app.data.MIGRATION_5_6
 import com.runway.app.data.MIGRATION_6_7
+import com.runway.app.data.MIGRATION_7_8
+import com.runway.app.data.MIGRATION_8_9
 import com.runway.app.data.Repository
 import com.runway.app.data.RunwayDatabase
 import com.runway.app.notify.Notifier
@@ -25,7 +27,7 @@ class RunwayApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val database by lazy {
-        Room.databaseBuilder(this, RunwayDatabase::class.java, "runway.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_6, MIGRATION_5_6, MIGRATION_6_7).build()
+        Room.databaseBuilder(this, RunwayDatabase::class.java, "runway.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_6, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
     }
     val sources by lazy { Sources(this) }
     val repository by lazy { Repository(database) }

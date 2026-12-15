@@ -61,7 +61,7 @@ data class AppState(
             val config = config ?: return 0
             val from = maxOf(config.toPlan().start, today.minusDays(6))
             val spent = txns.filter {
-                it.type == TxnType.EXPENSE && it.commitmentId == null && !it.date.isBefore(from) && !it.date.isAfter(today)
+                it.type == TxnType.EXPENSE && it.commitmentId == null && !it.fromSaved && !it.fromReserve && !it.date.isBefore(from) && !it.date.isAfter(today)
             }.sumOf { it.amount }
             return Forecast.pace(spent, ChronoUnit.DAYS.between(from, today).toInt() + 1)
         }
@@ -91,6 +91,27 @@ data class AppState(
 
     /** What "a day of spending" means: the daily limit, or the recent pace when there is no payday. */
     val dayWorth: Long get() = runway?.perDay ?: snapshot?.todayAllowance ?: 0
+
+    /** Money taken out of the jar on or after [day], so a jar carried into a new setup is not charged twice. */
+    fun jarUsedFrom(day: LocalDate): Long =
+        txns.filter { it.toEntry().takesFromJar && !it.date.isBefore(day) && !it.date.isAfter(today) }.sumOf { it.amount }
+
+    /** What a payment dated today could still take from the jar, counting back what [existing] already took. */
+    fun jarFor(existing: Txn?): Long {
+        val saved = snapshot?.saved ?: 0
+        return saved + (existing?.takeIf { it.toEntry().takesFromJar && !it.date.isBefore(config?.start ?: today) }?.amount ?: 0)
+    }
+
+    /** What a payment could still take from the emergency reserve. Zero when this entry can't use it. */
+    fun reserveFor(existing: Txn?): Long {
+        val s = snapshot ?: return 0
+        val c = config ?: return 0
+        // An old entry the reserve amount was already reduced for can't be turned into a new reserve payment.
+        if (existing != null && (existing.date.isBefore(c.start) || (existing.at < c.reserveFromAt && !existing.fromReserve))) return 0
+        val back = existing?.takeIf { it.toEntry().takesFromReserve && it.at >= c.reserveFromAt }
+            ?.amount?.coerceAtMost((c.emergency - s.emergency).coerceAtLeast(0)) ?: 0
+        return s.emergency + back
+    }
 
     val recurring get() = essentials.filter { !it.isFund }
     val funds get() = essentials.filter { it.isFund }
@@ -254,10 +275,13 @@ class Repository(private val db: RunwayDatabase) {
                     paydayDay = plan.payday.toEpochDay(),
                     emergency = plan.emergency,
                     rollover = plan.rollover,
-                    savedCarried = before.snapshot?.saved ?: 0,
+                    // Payments from the jar dated today fall inside the new cycle too, so they are added back once.
+                    savedCarried = (before.snapshot?.saved ?: 0) + before.jarUsedFrom(LocalDate.now()),
                     goalName = plan.goalName,
                     goalTarget = plan.goalTarget,
                     cycleStartedAt = System.currentTimeMillis(),
+                    // A reserve set afresh is whole again, whatever came out of the last one.
+                    reserveFromAt = System.currentTimeMillis(),
                     saveFromDay = 0,
                     firstDaysGuard = plan.firstDaysGuard,
                     runwayMode = plan.runwayMode,
@@ -284,8 +308,10 @@ class Repository(private val db: RunwayDatabase) {
                     goalTarget = plan.goalTarget,
                     firstDaysGuard = plan.firstDaysGuard,
                     runwayMode = plan.runwayMode,
+                    // Setting the reserve to a new amount means that is what there is now.
+                    reserveFromAt = if (plan.emergency != config.emergency) System.currentTimeMillis() else config.reserveFromAt,
                     // What is already saved stays saved when saving is switched off.
-                    savedCarried = if (stopsSaving) before.snapshot?.saved ?: 0 else config.savedCarried,
+                    savedCarried = if (stopsSaving) (before.snapshot?.let { it.saved + it.savedUsed } ?: 0) else config.savedCarried,
                     saveFromDay = if (startsSaving) before.today.toEpochDay() else config.saveFromDay,
                 ),
             )
@@ -336,8 +362,36 @@ class Repository(private val db: RunwayDatabase) {
      * only the owed part closes the loan and the rest counts as new money.
      */
     suspend fun save(txn: Txn) {
+        val plain = txn.commitmentId == null && txn.type == TxnType.EXPENSE
+        var asked = txn.copy(
+            // Money set against an essential is already out of the daily number, and the reserve wins over the jar.
+            fromReserve = txn.fromReserve && plain,
+            fromSaved = txn.fromSaved && !txn.fromReserve && plain,
+        )
+        // An entry the reserve amount was already reduced for can't become a new reserve payment.
+        if (asked.fromReserve) {
+            val config = current().config
+            if (config != null && asked.at < config.reserveFromAt && (asked.id == 0L || dao.txn(asked.id)?.fromReserve != true)) {
+                asked = asked.copy(fromReserve = false)
+            }
+        }
+        // The jar and the reserve can only pay what they hold. The rest of the payment counts as normal spending.
+        val held = if (asked.fromSaved || asked.fromReserve) holdings(asked) else null
+        val cap = when {
+            held == null -> null
+            asked.fromReserve -> held.emergency
+            else -> held.saved
+        }
         db.withTransaction {
-            var main = txn.copy(needsReview = false)
+            var main = asked.copy(needsReview = false)
+            if (cap != null) {
+                if (cap <= 0) {
+                    main = main.copy(fromSaved = false, fromReserve = false)
+                } else if (main.amount > cap) {
+                    dao.insert(main.copy(id = 0, amount = main.amount - cap, fromSaved = false, fromReserve = false, auto = false, merchantKey = null, merchantName = null))
+                    main = main.copy(amount = cap)
+                }
+            }
             if (main.type == TxnType.REPAYMENT && main.personId != null) {
                 val others = dao.txns().first().filter { it.id != main.id }.map { it.toEntry() }
                 val owed = Ledger.receivables(others)[main.personId] ?: 0
@@ -370,6 +424,14 @@ class Repository(private val db: RunwayDatabase) {
             remember(main)
         }
         onChanged()
+    }
+
+    /** What the jar and the reserve hold without this payment in them. */
+    private suspend fun holdings(txn: Txn): Snapshot? {
+        val st = current()
+        val config = st.config ?: return null
+        val others = st.txns.filter { it.id != txn.id }.map { it.toEntry() }
+        return Ledger.snapshot(others, st.essentials.map { it.toCommitment() }, config.toPlan(), st.today)
     }
 
     /** Merchant memory: the next payment to this payee is categorised without asking. */

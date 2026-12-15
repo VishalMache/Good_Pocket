@@ -127,7 +127,8 @@ fun TickDial(share: Float, modifier: Modifier = Modifier) {
 fun WeekSection(state: AppState, go: (String) -> Unit) {
     val days = remember(state.today) { (6 downTo 0).map { state.today.minusDays(it.toLong()) } }
     val byDay = remember(state.txns, state.today) { state.txns.filter { it.type == TxnType.EXPENSE }.groupBy { it.date } }
-    val spent = days.map { day -> byDay[day]?.sumOf { it.amount } ?: 0L }
+    // Payments from the jar are listed for the day but not counted against its limit.
+    val spent = days.map { day -> byDay[day]?.filter { !it.fromSaved && !it.fromReserve }?.sumOf { it.amount } ?: 0L }
     val limit = state.dayWorth
     var picked by rememberSaveable { mutableStateOf(6) }
     val reveal = once(900)

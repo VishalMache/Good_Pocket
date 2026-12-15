@@ -45,9 +45,13 @@ data class Txn(
     val dueDay: Long? = null,
     /** Already matched to a payment the user made through Scan & pay, so no other payment claims it. */
     @ColumnInfo(defaultValue = "0") val scanPaid: Boolean = false,
+    /** Paid out of the saved jar: today's limit is left alone and the jar goes down. */
+    @ColumnInfo(defaultValue = "0") val fromSaved: Boolean = false,
+    /** Paid out of the emergency reserve: today's limit is left alone and the reserve goes down. */
+    @ColumnInfo(defaultValue = "0") val fromReserve: Boolean = false,
 ) {
     val date: LocalDate get() = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
-    fun toEntry() = Entry(id, type, amount, wallet, date, at, personId, commitmentId, dueDay)
+    fun toEntry() = Entry(id, type, amount, wallet, date, at, personId, commitmentId, dueDay, fromSaved, fromReserve)
 }
 
 @Entity(tableName = "person")
@@ -116,6 +120,8 @@ data class Config(
     @ColumnInfo(defaultValue = "0") val lastReviewDay: Long = 0,
     /** No fixed payday: show how long the money lasts instead of a daily number. */
     @ColumnInfo(defaultValue = "0") val runwayMode: Boolean = false,
+    /** Reserve payments recorded before this moment are already out of [emergency]. */
+    @ColumnInfo(defaultValue = "0") val reserveFromAt: Long = 0,
 ) {
     val start: LocalDate get() = LocalDate.ofEpochDay(startDay)
     val payday: LocalDate get() = LocalDate.ofEpochDay(paydayDay)
@@ -123,12 +129,13 @@ data class Config(
         // Without a payday, essentials renew each calendar month and nothing is saved or held back.
         if (runwayMode) {
             val month = today.withDayOfMonth(1)
-            return Plan(month, month.plusMonths(1), emergency, Rollover.SPREAD, savedCarried)
+            return Plan(month, month.plusMonths(1), emergency, Rollover.SPREAD, savedCarried, reserveFromAt = reserveFromAt)
         }
         return Plan(
             start, payday, emergency, rollover, savedCarried,
             if (saveFromDay > 0) LocalDate.ofEpochDay(saveFromDay) else start,
             firstDaysGuard,
+            reserveFromAt,
         )
     }
 }
@@ -203,7 +210,7 @@ interface LedgerDao {
     entities = [
         Txn::class, Person::class, Essential::class, Config::class, MerchantRule::class, CaptureRecord::class, Wish::class,
     ],
-    version = 7,
+    version = 9,
     exportSchema = false,
 )
 abstract class RunwayDatabase : RoomDatabase() {
@@ -254,6 +261,21 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE txn ADD COLUMN scanPaid INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** 0.28 to 0.29. Adds one flag to payments, so recorded money is untouched. */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE txn ADD COLUMN fromSaved INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** 0.29.0 to 0.29.1. Adds one flag to payments and one setting, so recorded money is untouched. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE txn ADD COLUMN fromReserve INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE config ADD COLUMN reserveFromAt INTEGER NOT NULL DEFAULT 0")
     }
 }
 

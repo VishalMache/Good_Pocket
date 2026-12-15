@@ -175,6 +175,12 @@ fun SetupScreen(state: AppState, mode: SetupMode, onDone: (SetupResult) -> Unit,
                     if (show("safety")) {
                         Heading("Keep something for emergencies", "Optional, but it saves you on a bad week.")
                         AmountField(emergencyText, { emergencyText = it }, "Emergency reserve")
+                        val used = state.snapshot?.reserveUsed ?: 0
+                        if (used > 0 && mode == SetupMode.PAYDAY) {
+                            Muted("You used ${Money.format(used)} of your reserve last cycle. Keep the amount above to fill it back up.")
+                        } else if (used > 0 && mode == SetupMode.EDIT && emergency != config?.emergency) {
+                            Muted("Setting a new amount makes that exactly what your reserve holds from now on.")
+                        }
                         if (!noPayday) {
                             SectionTitle("When you spend less than your daily limit")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,7 +371,7 @@ private fun Preview(state: AppState, mode: SetupMode, money: Long, cash: Long, i
         rollover = input.rollover,
         savedCarried = when (mode) {
             SetupMode.ONBOARD -> 0
-            SetupMode.PAYDAY -> state.snapshot?.saved ?: 0
+            SetupMode.PAYDAY -> (state.snapshot?.saved ?: 0) + state.jarUsedFrom(state.today)
             SetupMode.EDIT -> config?.savedCarried ?: 0
         },
         // Switching saving on starts today, not at the beginning of the cycle.
@@ -374,6 +380,13 @@ private fun Preview(state: AppState, mode: SetupMode, money: Long, cash: Long, i
             else -> state.today
         },
         firstDaysGuard = input.firstDaysGuard,
+        // A reserve set afresh is whole, so what came out of the old one is not taken off again.
+        reserveFromAt = when {
+            mode == SetupMode.PAYDAY -> now
+            keeping && input.emergency != config!!.emergency -> now
+            keeping -> config!!.reserveFromAt
+            else -> 0
+        },
     )
     val result = Ledger.snapshot(
         state.txns.map { it.toEntry() } + extra,

@@ -346,6 +346,8 @@ fun TxnRow(txn: Txn, state: AppState, modifier: Modifier = Modifier, showDay: Bo
     val title = txnTitle(txn, state)
     val detail = listOfNotNull(
         "To confirm".takeIf { txn.needsReview },
+        "From saved".takeIf { txn.fromSaved && !txn.fromReserve && txn.type == TxnType.EXPENSE },
+        "From reserve".takeIf { txn.fromReserve && txn.type == TxnType.EXPENSE },
         txn.category.takeIf { txn.type == TxnType.EXPENSE && it != title },
         walletName(txn.wallet).takeIf { txn.type != TxnType.TRANSFER },
         dayLabel(txn.date, state.today).takeIf { showDay },

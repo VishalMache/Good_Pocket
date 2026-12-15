@@ -29,7 +29,16 @@ data class Entry(
     val commitmentId: Long? = null,
     /** For borrowed money: the day (as an epoch day) it must be paid back. */
     val dueDay: Long? = null,
-)
+    /** An expense paid out of the saved jar: it takes from the jar and leaves the daily limit alone. */
+    val fromSaved: Boolean = false,
+    /** An expense paid out of the emergency reserve. If both are set, the reserve is what pays. */
+    val fromReserve: Boolean = false,
+) {
+    /** Counts against the jar. Money set aside for an essential or fund is already out of the daily number. */
+    val takesFromJar: Boolean get() = type == TxnType.EXPENSE && fromSaved && !fromReserve && commitmentId == null
+
+    val takesFromReserve: Boolean get() = type == TxnType.EXPENSE && fromReserve && commitmentId == null
+}
 
 data class Commitment(
     val id: Long,
@@ -61,6 +70,11 @@ data class Plan(
     val savingSince: LocalDate = start,
     /** Keeps the first days after payday lower, since that is when most overspending happens. */
     val firstDaysGuard: Boolean = false,
+    /**
+     * Payments from the emergency reserve recorded before this moment (epoch millis) were already taken off the
+     * reserve amount, so they are not taken off again. It moves forward whenever the reserve amount is set afresh.
+     */
+    val reserveFromAt: Long = 0,
 ) {
     val cycleDays: Int get() = ChronoUnit.DAYS.between(start, nextPayday).toInt().coerceAtLeast(1)
 }
@@ -84,8 +98,13 @@ data class Snapshot(
     val receivable: Long,
     /** Kept for essentials this cycle. Funds and debts are counted separately. */
     val reserved: Long,
+    /** What is left of the reserve. It is lower than the amount set while payments have come out of it. */
     val emergency: Long,
     val saved: Long,
+    /** Taken out of the jar this cycle. Add it back to [saved] when the jar is carried into a new setup. */
+    val savedUsed: Long = 0,
+    /** Taken out of the emergency reserve this cycle. */
+    val reserveUsed: Long = 0,
     /** Flexible money for the rest of the cycle. Negative means essentials are not covered. */
     val safeToSpend: Long,
     val todayAllowance: Long,
@@ -154,6 +173,8 @@ object Ledger {
         val paid = HashMap<Long, Long>()
         val fundPaid = HashMap<Long, Long>()
         val flexByDate = HashMap<LocalDate, Long>()
+        val reserveByDate = HashMap<LocalDate, Long>()
+        var reserveLeft = plan.emergency
         val coveredByDate = HashMap<LocalDate, Long>()
         for (e in past) {
             if (e.type != TxnType.EXPENSE) continue
@@ -169,6 +190,19 @@ object Ledger {
                 continue
             }
             if (!inCycle) continue
+            // Paid from the jar: not today's spending, and not an essential either.
+            if (e.takesFromJar) continue
+            // Paid from the reserve: it covers only what the reserve still holds, and the rest is ordinary spending.
+            if (e.takesFromReserve) {
+                // Payments the reserve amount has already been reduced for are left out of both.
+                if (e.at >= plan.reserveFromAt) {
+                    val covered = minOf(e.amount, reserveLeft).coerceAtLeast(0)
+                    reserveLeft -= covered
+                    if (covered > 0) reserveByDate.merge(e.date, covered, Long::plus)
+                    if (e.amount > covered) flexByDate.merge(e.date, e.amount - covered, Long::plus)
+                }
+                continue
+            }
             val total = e.commitmentId?.let { totals[it] }
             var covered = 0L
             if (total != null) {
@@ -180,6 +214,10 @@ object Ledger {
             coveredByDate.merge(e.date, covered, Long::plus)
         }
         val totalReserve = totals.values.sum()
+
+        // The reserve shrinks on the day a payment comes out of it, the same day the balance does.
+        fun emergencyAt(date: LocalDate): Long =
+            plan.emergency - reserveByDate.filterKeys { !it.isAfter(date) }.values.sum()
 
         fun liquidAt(date: LocalDate): Long {
             val upTo = past.filter { !it.date.isAfter(date) }
@@ -227,24 +265,36 @@ object Ledger {
         fun guarded(date: LocalDate, raw: Long): Long =
             if (guardOn(plan, date)) raw * GUARD_PERCENT / 100 else raw
 
+        // Money taken from the jar, by day. Earlier cycles are already out of the carried amount.
+        val jarByDate = HashMap<LocalDate, Long>()
+        for (e in past) if (e.takesFromJar && !e.date.isBefore(plan.start)) jarByDate.merge(e.date, e.amount, Long::plus)
+        fun jarBefore(day: LocalDate) = jarByDate.filterKeys { it.isBefore(day) }.values.sum()
+
         var saved = plan.savedCarried
+        var day = if (plan.rollover == Rollover.SAVE) maxOf(plan.start, plan.savingSince) else today
+        // What was taken before the days replayed below is taken first.
+        saved = (saved - jarBefore(day)).coerceAtLeast(0)
         if (plan.rollover == Rollover.SAVE) {
-            var day = maxOf(plan.start, plan.savingSince)
             while (day.isBefore(today) && day.isBefore(plan.nextPayday)) {
+                // That day's balance already lacks the payment, so the jar must lack it too or the day looks poorer.
+                saved = (saved - (jarByDate[day] ?: 0L)).coerceAtLeast(0)
                 val spent = flexByDate[day] ?: 0L
-                val pool = liquidAt(day) - reservedAt(day) - plan.emergency - saved
+                val pool = liquidAt(day) - reservedAt(day) - emergencyAt(day) - saved
                 val allowance = (pool + spent).coerceAtLeast(0) / daysLeftAt(day)
                 saved += (allowance - spent).coerceAtLeast(0)
                 day = day.plusDays(1)
             }
         }
+        // Whatever is left of the days from where the replay stopped, today included.
+        saved = (saved - jarByDate.filterKeys { !it.isBefore(day) }.values.sum()).coerceAtLeast(0)
 
         val bank = balance(past, Wallet.BANK)
         val cash = balance(past, Wallet.CASH)
         val reserved = essentialsReservedAt(today)
         val (owing, debtReserved) = debtsAt(today)
         val fundsReserved = fundsReservedAt(today)
-        val safe = bank + cash - reserved - debtReserved - fundsReserved - plan.emergency - saved
+        val emergency = emergencyAt(today)
+        val safe = bank + cash - reserved - debtReserved - fundsReserved - emergency - saved
         val spentToday = flexByDate[today] ?: 0L
         val daysLeft = daysLeftAt(today)
         val allowance = guarded(today, (safe + spentToday).coerceAtLeast(0) / daysLeft)
@@ -260,8 +310,10 @@ object Ledger {
             cash = cash,
             receivable = receivables(past).values.sum(),
             reserved = reserved,
-            emergency = plan.emergency,
+            emergency = emergency,
             saved = saved,
+            savedUsed = jarByDate.values.sum(),
+            reserveUsed = reserveByDate.values.sum(),
             safeToSpend = safe,
             todayAllowance = allowance,
             spentToday = spentToday,

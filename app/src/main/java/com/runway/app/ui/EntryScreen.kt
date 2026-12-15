@@ -119,6 +119,16 @@ fun EntryScreen(
     var wallet by rememberSaveable { mutableStateOf(existing?.wallet ?: Wallet.BANK) }
     var category by rememberSaveable { mutableStateOf(existing?.category?.takeIf { it in categoryNames } ?: startCategory) }
     var essential by rememberSaveable { mutableLongStateOf(existing?.commitmentId ?: startEssential) }
+    var source by rememberSaveable {
+        mutableStateOf(
+            when {
+                existing?.fromReserve == true -> MoneySource.RESERVE
+                existing?.fromSaved == true -> MoneySource.SAVED
+                else -> MoneySource.LIMIT
+            },
+        )
+    }
+    var confirmReserve by remember { mutableStateOf(false) }
     var person by rememberSaveable { mutableLongStateOf(existing?.personId ?: startPerson ?: 0L) }
     var newName by rememberSaveable { mutableStateOf("") }
     var dueDay by rememberSaveable { mutableStateOf(existing?.dueDay) }
@@ -221,6 +231,8 @@ fun EntryScreen(
                     else -> null
                 },
                 commitmentId = essential.takeIf { type == TxnType.EXPENSE && it > 0 },
+                fromSaved = source == MoneySource.SAVED && type == TxnType.EXPENSE && essential == 0L,
+                fromReserve = source == MoneySource.RESERVE && type == TxnType.EXPENSE && essential == 0L,
                 personId = person.takeIf { needsPerson && it > 0 },
                 note = note.trim(),
                 dueDay = dueDay.takeIf { type == TxnType.LEND || type == TxnType.BORROW },
@@ -311,7 +323,9 @@ fun EntryScreen(
                         category = category,
                         onCategory = { category = it },
                         essential = essential,
-                        onEssential = { essential = it },
+                        onEssential = { essential = it; if (it > 0) source = MoneySource.LIMIT },
+                        source = source,
+                        onSource = { source = it; if (it != MoneySource.LIMIT) essential = 0 },
                         person = person,
                         newName = newName,
                         onPerson = { id, name -> person = id; newName = name },
@@ -337,11 +351,36 @@ fun EntryScreen(
                         if (existing?.needsReview == true) "Confirm entry" else if (existing != null) "Save changes" else "Save entry",
                         Modifier.padding(horizontal = Margin, vertical = 12.dp),
                         enabled = amount > 0 && personOk,
-                        onClick = ::save,
+                        // The reserve is safety money, so using it takes a second, deliberate tap.
+                        onClick = {
+                            if (source == MoneySource.RESERVE && type == TxnType.EXPENSE && essential == 0L && existing?.fromReserve != true) {
+                                confirmReserve = true
+                            } else {
+                                save()
+                            }
+                        },
                     )
                 }
             }
         }
+    }
+
+    if (confirmReserve) {
+        val left = state.reserveFor(existing)
+        val taken = minOf(amount, left)
+        AlertDialog(
+            onDismissRequest = { confirmReserve = false },
+            title = { Text("Use your emergency reserve?") },
+            text = {
+                Text(
+                    "${Money.format(taken)} comes out of the ${Money.format(left)} you have in reserve" +
+                        (if (amount > left) ", and ${Money.format(amount - left)} counts against today" else "") +
+                        ". It stays that way until you set the reserve again at your next payday, so use it only if this can't wait.",
+                )
+            },
+            confirmButton = { TextButton({ confirmReserve = false; save() }) { Text("Use reserve") } },
+            dismissButton = { TextButton({ confirmReserve = false }) { Text("Go back") } },
+        )
     }
 
     if (confirmDelete && existing != null) {
@@ -453,6 +492,8 @@ private fun EntryDetails(
     onCategory: (String) -> Unit,
     essential: Long,
     onEssential: (Long) -> Unit,
+    source: MoneySource,
+    onSource: (MoneySource) -> Unit,
     person: Long,
     newName: String,
     onPerson: (Long, String) -> Unit,
@@ -509,11 +550,14 @@ private fun EntryDetails(
 
     val dueChoices = listOf(3L to "In 3 days", 7L to "In a week", 14L to "In 2 weeks", 30L to "In a month")
     when (type) {
-        TxnType.EXPENSE -> if (state.essentials.isNotEmpty()) {
-            SectionTitle("Paid from an essential? (optional)")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.essentials.forEach {
-                    Chip(it.name, essential == it.id) { onEssential(if (essential == it.id) 0 else it.id) }
+        TxnType.EXPENSE -> {
+            MoneySourceChoice(state, existing, amount, source, onSource)
+            if (state.essentials.isNotEmpty()) {
+                SectionTitle("Paid from an essential? (optional)")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.essentials.forEach {
+                        Chip(it.name, essential == it.id) { onEssential(if (essential == it.id) 0 else it.id) }
+                    }
                 }
             }
         }
@@ -549,6 +593,69 @@ private fun EntryDetails(
         }
         TxnType.TRANSFER -> Muted("Moving money between bank and cash is not spending.")
         else -> {}
+    }
+}
+
+/** Where a payment comes out of. Today's limit is the usual answer, so it is what starts selected. */
+enum class MoneySource { LIMIT, SAVED, RESERVE }
+
+/**
+ * Picks whether a spend counts against today's limit, comes out of the saved jar, or comes out of the emergency
+ * reserve. Only what holds something is offered, and it says plainly how much comes from where.
+ */
+@Composable
+private fun MoneySourceChoice(state: AppState, existing: Txn?, amount: Long, source: MoneySource, onSource: (MoneySource) -> Unit) {
+    val snapshot = state.snapshot ?: return
+    val jar = state.jarFor(existing)
+    val reserve = state.reserveFor(existing)
+    val options = buildList {
+        add(MoneySource.LIMIT)
+        if (jar > 0 || source == MoneySource.SAVED) add(MoneySource.SAVED)
+        if (reserve > 0 || source == MoneySource.RESERVE) add(MoneySource.RESERVE)
+    }
+    if (options.size == 1) return
+    // An entry already counted in today's number gives its own amount back before it is compared.
+    val counted = existing?.takeIf { it.type == TxnType.EXPENSE && it.date == state.today && !it.fromSaved && !it.fromReserve && it.commitmentId == null }?.amount ?: 0
+    val over = (amount - (snapshot.leftToday + counted)).coerceAtLeast(0)
+    val jarName = state.config?.goalName?.ifBlank { null } ?: "saved money"
+    val target = state.config?.emergency ?: 0
+    SectionTitle("Paid from")
+    Segmented(
+        options, source,
+        label = {
+            when (it) {
+                MoneySource.LIMIT -> "Today's limit"
+                MoneySource.SAVED -> "Saved"
+                MoneySource.RESERVE -> "Reserve"
+            }
+        },
+    ) { onSource(it) }
+    Panel(Modifier.padding(top = 8.dp)) {
+        Text(
+            when (source) {
+                MoneySource.LIMIT -> when {
+                    over > 0 && amount > 0 && jar > 0 -> "This is ${Money.format(over)} over today's limit. Your $jarName holds ${Money.format(jar)}, if you'd rather use that."
+                    over > 0 && amount > 0 -> "This is ${Money.format(over)} over today's limit."
+                    else -> "It counts against what you can spend today."
+                }
+                MoneySource.SAVED -> when {
+                    amount > jar && amount > 0 -> "Your $jarName holds ${Money.format(jar)}. That much comes from it, and ${Money.format(amount - jar)} counts against today."
+                    amount > 0 -> "${Money.format(amount)} comes out of the ${Money.format(jar)} in $jarName. Today's limit stays the same."
+                    else -> "Today's limit stays the same. $jarName goes down instead."
+                }
+                MoneySource.RESERVE -> when {
+                    amount > reserve && amount > 0 -> "Only ${Money.format(reserve)} is left in your reserve. That much comes from it, and ${Money.format(amount - reserve)} counts against today."
+                    amount > 0 -> "${Money.format(amount)} comes out of your reserve, leaving ${Money.format(reserve - amount)}. Today's limit stays the same."
+                    else -> "Today's limit stays the same. Your reserve goes down instead."
+                }
+            },
+        )
+        if (source == MoneySource.RESERVE) {
+            Muted(
+                "Safety money: ${Money.format(reserve)}${if (target > 0) " of ${Money.format(target)}" else ""} left. It doesn't refill until you set it again at payday.",
+                Modifier.padding(top = 6.dp),
+            )
+        }
     }
 }
 
