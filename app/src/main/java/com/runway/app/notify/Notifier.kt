@@ -29,6 +29,7 @@ class Notifier(private val context: Context) {
                 channel(DAILY, "Today's number", NotificationManagerCompat.IMPORTANCE_LOW),
                 channel(PAYMENTS, "Payments noticed", NotificationManagerCompat.IMPORTANCE_DEFAULT),
                 channel(REMINDERS, "Reminders", NotificationManagerCompat.IMPORTANCE_DEFAULT),
+                channel(SPLIT, "Split groups", NotificationManagerCompat.IMPORTANCE_DEFAULT),
             ),
         )
     }
@@ -134,6 +135,22 @@ class Notifier(private val context: Context) {
         builder(REMINDERS).setContentTitle(title).setContentText(text).setAutoCancel(true).setContentIntent(open(route)),
     )
 
+    /** Something changed in a split group. With [lines], they are listed inside one notice. */
+    fun splitAlert(id: Int, group: String, text: String, route: String, groupKey: String, lines: List<String>? = null) {
+        val b = builder(SPLIT)
+            .setContentTitle(group)
+            .setContentText(text)
+            .setAutoCancel(true)
+            .setGroup("split-$groupKey")
+            .setContentIntent(open(route))
+        if (lines != null) {
+            b.setStyle(NotificationCompat.InboxStyle().also { style -> lines.take(6).forEach(style::addLine) })
+        } else {
+            b.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
+        post(id, b)
+    }
+
     private fun headline(left: Long) =
         if (left >= 0) "${Money.format(left)} left today" else "${Money.format(-left)} over today's limit"
 
@@ -147,6 +164,7 @@ class Notifier(private val context: Context) {
         const val DAILY = "daily"
         const val PAYMENTS = "payments"
         const val REMINDERS = "reminders"
+        const val SPLIT = "split"
         const val DAILY_ID = 1
     }
 }

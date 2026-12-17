@@ -42,6 +42,9 @@ class RunwayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         repository.onChanged = ::refreshSurfaces
+        com.runway.app.online.Online.load(this)
+        com.runway.app.online.SplitWatch.attach(this)
+        com.runway.app.notify.SplitWorker.schedule(this)
         RefreshWorker.schedule(this)
         scope.launch { refreshSurfaces() }
     }

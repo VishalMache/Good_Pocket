@@ -122,7 +122,7 @@ object Splits {
     private fun JSONObject.text(key: String): String? = if (isNull(key)) null else getString(key)
 
     /** Reloads every group you are in. Throws [Failure] with a message to show. */
-    suspend fun refresh() {
+    suspend fun refresh(announce: Boolean = false) {
         if (!Online.signedIn) {
             data = null
             return
@@ -172,6 +172,8 @@ object Splits {
                     )
                 },
             )
+            // Changes made while you were away are announced only when this is a background check.
+            SplitWatch.update(data!!, Online.userId, announce)
         } finally {
             loading = false
         }

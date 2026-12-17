@@ -178,8 +178,23 @@ fun SettingsScreen(
                 }
             }
 
+            if (com.runway.app.online.Online.signedIn) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var alerts by remember { mutableStateOf(com.runway.app.online.SplitWatch.enabled(context)) }
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        IconBadge(Ic.Notifications)
+                        Column(Modifier.weight(1f)) {
+                            Text("Split alerts", style = MaterialTheme.typography.titleSmall)
+                            Muted("Tells you when someone adds, changes or settles a bill that involves you. Checked every 15 minutes or so.")
+                        }
+                        Switch(alerts, { alerts = it; com.runway.app.online.SplitWatch.setEnabled(context, it) })
+                    }
+                }
+            }
+
             Muted(
-                "Version 0.29.1. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
+                "Version 0.31.0. Your records stay on this phone and are not backed up. Uninstalling erases them. The internet is used only if you sign in.",
                 Modifier.padding(vertical = 8.dp),
             )
         }
