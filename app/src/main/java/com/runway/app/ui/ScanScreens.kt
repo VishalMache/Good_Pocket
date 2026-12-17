@@ -414,7 +414,7 @@ fun PayScreen(state: AppState, link: UpiLink, onBack: () -> Unit, onHandedOver: 
     }
 }
 
-private fun open(context: Context, uri: String, pkg: String?): Boolean {
+fun open(context: Context, uri: String, pkg: String?): Boolean {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
     return try {
         if (pkg != null) {
